@@ -3,6 +3,7 @@
 **/.vs/
 **/bin/
 **/obj/
+*.csproj.user
 
 # VS Code
 .vscode/
@@ -24,8 +25,9 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Environment
+# Environment / local config (không commit)
 .env
+**/appsettings.Development.json
 
 # Jupyter
 .ipynb_checkpoints/
@@ -34,23 +36,14 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Local config - không commit
-**/appsettings.Development.json
-
-# AI skills - không đưa vào bản nộp
+# AI tooling (không đưa vào bản nộp)
 .claude/
+.agents/
+.impeccable/
 .github/prompts/
-
-# AI skills - không đưa vào bản nộp
-.claude/
 .github/agents/
 .github/skills/
 
-
+# ML data (dataset lớn)
 fraud-detection-ml/data/*.csv
 !fraud-detection-ml/data/simulator_source.csv
-.impeccable/
-
-.agents/
-.github/skills/
-
