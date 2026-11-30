@@ -11,7 +11,7 @@ import { getErrorMessage } from './alertShared';
 const PAGE_SIZE = 10;
 const MIN_REASON_LEN = 5;
 const MAX_REASON_LEN = 500;
-// Đổi về 6 nếu backend của bạn đang chỉ yêu cầu tối thiểu 6 ký tự
+// Phải khớp PasswordRules ở backend (≥8 ký tự, có chữ và số)
 const MIN_PASSWORD_LEN = 8;
 const FEEDBACK_TIMEOUT_MS = 6000;
 
@@ -20,25 +20,25 @@ const ROLE_META = {
     label: 'Quản trị viên (Admin)',
     short: 'Admin',
     desc: 'Quản trị người dùng, cấu hình mô hình, kiểm toán. Không xử lý nghiệp vụ điều tra.',
-    color: '#c084fc',
-    bg: 'rgba(168, 85, 247, 0.14)',
-    border: 'rgba(168, 85, 247, 0.35)',
+    color: '#fbbf24',
+    bg: 'rgba(245, 158, 11, 0.16)',
+    border: 'rgba(245, 158, 11, 0.45)',
   },
   Manager: {
     label: 'Kiểm soát viên (Manager)',
     short: 'Manager',
     desc: 'Phân công cảnh báo, duyệt hồ sơ, theo dõi dashboard và hiệu suất đội.',
-    color: '#fbbf24',
-    bg: 'rgba(245, 158, 11, 0.14)',
-    border: 'rgba(245, 158, 11, 0.35)',
+    color: '#60a5fa',
+    bg: 'rgba(59, 130, 246, 0.14)',
+    border: 'rgba(59, 130, 246, 0.35)',
   },
   Officer: {
     label: 'Điều tra viên (Officer)',
     short: 'Officer',
     desc: 'Tiếp nhận cảnh báo, điều tra, gộp và lập hồ sơ gửi Manager duyệt.',
-    color: '#60a5fa',
-    bg: 'rgba(59, 130, 246, 0.14)',
-    border: 'rgba(59, 130, 246, 0.35)',
+    color: '#cbd5e1',
+    bg: 'rgba(148, 163, 184, 0.12)',
+    border: 'rgba(148, 163, 184, 0.28)',
   },
 };
 
@@ -49,6 +49,8 @@ const REASON_PRESETS = {
   unlock: ['Nhân sự quay lại làm việc', 'Đã xác minh, hết nghi ngờ'],
   password: ['Nhân viên quên mật khẩu', 'Nghi ngờ lộ mật khẩu', 'Cấp lại theo yêu cầu'],
 };
+
+const SUBMIT_LABEL = { create: 'Tạo tài khoản', role: 'Đổi vai trò', password: 'Đặt lại mật khẩu' };
 
 const MODAL_STYLE = {
   overlay: {
@@ -62,9 +64,11 @@ const MODAL_STYLE = {
     padding: 16,
   },
   card: {
+    boxSizing: 'border-box',
     width: '100%',
     maxWidth: 500,
     maxHeight: '92vh',
+    overflowX: 'hidden',
     overflowY: 'auto',
     backgroundColor: '#0f172a',
     border: '1px solid rgba(148, 163, 184, 0.24)',
@@ -76,6 +80,10 @@ const MODAL_STYLE = {
 
 const INPUT_STYLE = { backgroundImage: 'none', cursor: 'text' };
 const ACTION_BTN_STYLE = { minHeight: 30, padding: '4px 7px', fontSize: '0.77rem' };
+const ICON_BTN_STYLE = { padding: '6px 9px', flexShrink: 0 };
+
+// Dòng chú thích trong modal: cho phép xuống dòng (class .cell-time mặc định là nowrap, dành cho ô bảng)
+const HINT_STYLE = { fontSize: '0.76rem', margin: '4px 0 0', whiteSpace: 'normal', overflowWrap: 'anywhere' };
 
 // Nút khóa dạng viền mờ, chỉ đỏ đậm khi rê chuột (để không át các thao tác khác)
 const LOCAL_CSS = `
@@ -106,6 +114,15 @@ const LOCAL_CSS = `
   color: #cbd5e1; background: rgba(148, 163, 184, 0.1); border: 1px solid rgba(148, 163, 184, 0.25);
 }
 .admin-chip:hover { background: rgba(59, 130, 246, 0.16); border-color: rgba(59, 130, 246, 0.4); color: #bfdbfe; }
+
+.row-locked td { background: rgba(239, 68, 68, 0.04); }
+.row-locked .cell-name { color: var(--text-soft); }
+
+/* Modal: cột lưới co theo chiều rộng thẻ, ô nhập không vượt khung */
+.admin-modal-form { grid-template-columns: minmax(0, 1fr); }
+.admin-modal-form input,
+.admin-modal-form select,
+.admin-modal-form textarea { box-sizing: border-box; max-width: 100%; }
 `;
 
 function formatShortDateTime(value) {
@@ -114,6 +131,13 @@ function formatShortDateTime(value) {
   if (Number.isNaN(date.getTime())) return '—';
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}
+
+function withWorkNote(base, data) {
+  const parts = [];
+  if (data?.releasedAlerts > 0) parts.push(`${data.releasedAlerts} cảnh báo đã được trả về hàng đợi`);
+  if (data?.openCases > 0) parts.push(`${data.openCases} hồ sơ do người này mở vẫn còn mở, hãy nhờ Manager theo dõi`);
+  return parts.length ? `${base} ${parts.join('; ')}.` : base;
 }
 
 // Sinh mật khẩu tạm ngẫu nhiên (crypto), bỏ các ký tự dễ nhầm như 0/O, 1/l/I
@@ -187,7 +211,7 @@ function PasswordField({ id, label, value, onChange, placeholder }) {
         <button
           type="button"
           className="sort-toggle"
-          style={{ padding: '6px 9px' }}
+          style={ICON_BTN_STYLE}
           onClick={() => setVisible((v) => !v)}
           title={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
           aria-label={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
@@ -197,7 +221,7 @@ function PasswordField({ id, label, value, onChange, placeholder }) {
         <button
           type="button"
           className="sort-toggle"
-          style={{ padding: '6px 9px' }}
+          style={ICON_BTN_STYLE}
           onClick={handleGenerate}
           title="Tạo mật khẩu ngẫu nhiên"
           aria-label="Tạo mật khẩu ngẫu nhiên"
@@ -207,7 +231,7 @@ function PasswordField({ id, label, value, onChange, placeholder }) {
         <button
           type="button"
           className="sort-toggle"
-          style={{ padding: '6px 9px' }}
+          style={ICON_BTN_STYLE}
           onClick={handleCopy}
           disabled={!value}
           title="Sao chép mật khẩu"
@@ -216,12 +240,9 @@ function PasswordField({ id, label, value, onChange, placeholder }) {
           {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
         </button>
       </div>
-      <p
-        className="cell-time"
-        style={{ fontSize: '0.76rem', margin: '4px 0 0', color: invalid ? '#fca5a5' : undefined }}
-      >
-        Tối thiểu {MIN_PASSWORD_LEN} ký tự, gồm cả chữ và số. Hãy sao chép và gửi cho nhân viên qua kênh an toàn;
-        hệ thống không hiển thị lại mật khẩu sau khi lưu.
+      <p className="cell-time" style={{ ...HINT_STYLE, color: invalid ? '#fca5a5' : undefined }}>
+        Tối thiểu {MIN_PASSWORD_LEN} ký tự, gồm cả chữ và số. Đây chỉ là mật khẩu tạm: LƯU Ý nhắc nhân viên phải đổi ngay khi đăng nhập
+        . Hãy gửi qua kênh an toàn; hệ thống không hiển thị lại sau khi lưu.
       </p>
     </>
   );
@@ -318,11 +339,12 @@ export default function AdminUsersPage() {
   }, [page, search, roleFilter, statusFilter]);
 
   useEffect(() => {
-    fetchUsers();
+    const timer = setTimeout(() => { fetchUsers(); }, 0);
+    return () => clearTimeout(timer);
   }, [fetchUsers, reloadKey]);
 
-  const closeModal = () => {
-    if (submitting) return;
+  // Đặt lại toàn bộ trạng thái modal (không kiểm tra submitting để dùng được sau khi lưu thành công)
+  const resetModal = () => {
     setModalType(null);
     setTargetUser(null);
     setModalError('');
@@ -332,7 +354,17 @@ export default function AdminUsersPage() {
     setSelectedRole('Officer');
     setReason('');
   };
-  closeRef.current = closeModal;
+
+  // Người dùng chủ động đóng (nút X, Hủy, Esc): không cho đóng khi đang lưu
+  const closeModal = () => {
+    if (submitting) return;
+    resetModal();
+  };
+
+  // Nhấn Esc để đóng hộp thoại
+  useEffect(() => {
+    closeRef.current = closeModal;
+  });
 
   // Nhấn Esc để đóng hộp thoại
   useEffect(() => {
@@ -380,11 +412,11 @@ export default function AdminUsersPage() {
     setModalType('password');
   };
 
+  // Chỉ xóa ô tìm kiếm và bộ lọc vai trò; tab trạng thái giữ nguyên
   const clearFilters = () => {
     setSearchInput('');
     setSearch('');
     setRoleFilter('');
-    setStatusFilter('');
     setPage(1);
   };
 
@@ -404,34 +436,33 @@ export default function AdminUsersPage() {
           password,
           role: selectedRole,
         });
-        setFeedback(`Đã tạo tài khoản ${normalizedEmail} thành công.`);
+        setFeedback(`Đã tạo tài khoản ${normalizedEmail}. LƯU Ý cho Nhân viên phải đổi mật khẩu khi đăng nhập lần đầu.`);
       } else if (modalType === 'role' && targetUser) {
-        await axiosClient.put(`/admin/users/${targetUser.userId}/role`, {
+        const res = await axiosClient.put(`/admin/users/${targetUser.userId}/role`, {
           role: selectedRole,
           reason: reason.trim(),
         });
-        setFeedback(`Đã chuyển vai trò của ${targetUser.fullName} sang ${selectedRole}.`);
+        setFeedback(withWorkNote(`Đã chuyển vai trò của ${targetUser.fullName} sang ${selectedRole}.`, res.data));
       } else if (modalType === 'status' && targetUser) {
         const nextActive = !targetUser.isActive;
-        await axiosClient.put(`/admin/users/${targetUser.userId}/status`, {
+        const res = await axiosClient.put(`/admin/users/${targetUser.userId}/status`, {
           isActive: nextActive,
           reason: reason.trim(),
         });
-        setFeedback(
-          nextActive
-            ? `Đã mở khóa tài khoản ${targetUser.email}.`
-            : `Đã khóa tài khoản ${targetUser.email}.`
-        );
+        setFeedback(withWorkNote(
+          nextActive ? `Đã mở khóa tài khoản ${targetUser.email}.` : `Đã khóa tài khoản ${targetUser.email}.`,
+          res.data
+        ));
       } else if (modalType === 'password' && targetUser) {
         await axiosClient.put(`/admin/users/${targetUser.userId}/reset-password`, {
           newPassword: password,
           reason: reason.trim(),
         });
-        setFeedback(`Đã đặt lại mật khẩu cho tài khoản ${targetUser.email}.`);
+        setFeedback(`Đã đặt mật khẩu tạm cho ${targetUser.email}. LƯU Ý cho Nhân viên phải đổi mật khẩu khi đăng nhập.`);
       }
 
       setSubmitting(false);
-      closeRef.current();
+      resetModal();
       setReloadKey((k) => k + 1);
     } catch (err) {
       setModalError(getErrorMessage(err));
@@ -440,12 +471,16 @@ export default function AdminUsersPage() {
   };
 
   const totalPages = Math.max(1, Math.ceil(meta.totalCount / (meta.pageSize || PAGE_SIZE)));
-  const hasFilter = Boolean(searchInput || roleFilter || statusFilter);
+  const hasFilter = Boolean(searchInput || roleFilter);
 
   const reasonKey = modalType === 'status'
     ? (targetUser?.isActive ? 'lock' : 'unlock')
     : modalType;
   const reasonPresets = REASON_PRESETS[reasonKey] || [];
+
+  const submitLabel = modalType === 'status'
+    ? (targetUser?.isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản')
+    : SUBMIT_LABEL[modalType];
 
   const needsPassword = modalType === 'create' || modalType === 'password';
   const submitDisabled =
@@ -461,10 +496,21 @@ export default function AdminUsersPage() {
     <div className="fade-in">
       <style>{LOCAL_CSS}</style>
 
-      <div className="page-header">
+      {/* <div className="page-header">
         <div>
           <h1 className="page-title">Người dùng & Phân quyền</h1>
           <p className="page-subtitle">Quản lý tài khoản truy cập, phân tách nhiệm vụ RBAC và kiểm soát trạng thái hoạt động</p>
+        </div>
+        <button type="button" className="detail-primary-action" style={{ width: 'auto', minHeight: 42 }} onClick={openCreateModal}>
+          <UserPlus size={16} aria-hidden="true" />
+          Tạo tài khoản mới
+        </button>
+      </div> */}
+
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Người dùng & Phân quyền</h1>
+          <p className="page-subtitle">Quản lý tài khoản, phân quyền RBAC và trạng thái hoạt động</p>
         </div>
         <button type="button" className="detail-primary-action" style={{ width: 'auto', minHeight: 42 }} onClick={openCreateModal}>
           <UserPlus size={16} aria-hidden="true" />
@@ -597,7 +643,7 @@ export default function AdminUsersPage() {
                     const isSelf = String(u.userId) === String(currentUser?.userId);
                     const roleCfg = ROLE_META[u.role] || ROLE_META.Officer;
                     return (
-                      <tr key={u.userId} style={{ opacity: u.isActive ? 1 : 0.65 }}>
+                      <tr key={u.userId} className={u.isActive ? '' : 'row-locked'}>
                         <td style={{ padding: '12px 10px', whiteSpace: 'nowrap' }}>
                           <span className="cell-id">#{u.userId}</span>
                         </td>
@@ -612,9 +658,9 @@ export default function AdminUsersPage() {
                                   borderRadius: 999,
                                   fontSize: 11,
                                   fontWeight: 600,
-                                  background: 'rgba(59, 130, 246, 0.16)',
-                                  color: '#93c5fd',
-                                  border: '1px solid rgba(59, 130, 246, 0.35)',
+                                  background: 'rgba(245, 158, 11, 0.16)',
+                                  color: '#fbbf24',
+                                  border: '1px solid rgba(245, 158, 11, 0.45)',
                                 }}
                               >
                                 Bạn
@@ -643,16 +689,23 @@ export default function AdminUsersPage() {
 
                         <td style={{ padding: '12px 10px', whiteSpace: 'nowrap' }}>
                           {u.isActive ? (
-                            <span
-                              className="badge"
-                              style={{
-                                color: '#86efac',
-                                backgroundColor: 'rgba(34, 197, 94, 0.12)',
-                                borderColor: 'rgba(34, 197, 94, 0.3)',
-                              }}
-                            >
-                              Kích hoạt
-                            </span>
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}>
+                              <span
+                                className="badge"
+                                style={{
+                                  color: '#86efac',
+                                  backgroundColor: 'rgba(34, 197, 94, 0.12)',
+                                  borderColor: 'rgba(34, 197, 94, 0.3)',
+                                }}
+                              >
+                                Kích hoạt
+                              </span>
+                              {u.mustChangePassword && (
+                                <span style={{ fontSize: '0.72rem', color: '#fbbf24' }}>
+                                  Chưa đổi mật khẩu
+                                </span>
+                              )}
+                            </div>
                           ) : (
                             <span
                               className="badge"
@@ -668,7 +721,7 @@ export default function AdminUsersPage() {
                         </td>
 
                         <td style={{ padding: '12px 10px', whiteSpace: 'nowrap' }}>
-                          <span className="cell-time" style={{ color: u.lastLoginAt ? 'var(--text)' : 'var(--text-soft)' }}>
+                          <span className="cell-time" style={u.lastLoginAt ? undefined : { color: 'var(--text-soft)' }}>
                             {u.lastLoginAt ? formatShortDateTime(u.lastLoginAt) : 'Chưa đăng nhập'}
                           </span>
                         </td>
@@ -736,24 +789,34 @@ export default function AdminUsersPage() {
 
       {/* Hộp thoại quản trị tài khoản */}
       {modalType && (
-        <div role="dialog" aria-modal="true" style={MODAL_STYLE.overlay} onClick={closeModal}>
-          <div style={MODAL_STYLE.card} onClick={(e) => e.stopPropagation()}>
+        <div role="dialog" aria-modal="true" aria-labelledby="admin-modal-title" style={MODAL_STYLE.overlay}>
+          <div style={MODAL_STYLE.card}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <p className="detail-eyebrow">Quản trị truy cập · Ghi nhật ký kiểm toán</p>
-                <h2 style={{ margin: '4px 0 0', fontSize: 18, color: '#f8fafc' }}>
+                <h2
+                  id="admin-modal-title"
+                  style={{ margin: '4px 0 0', fontSize: 18, color: '#f8fafc', overflowWrap: 'anywhere' }}
+                >
                   {modalType === 'create' && 'Tạo tài khoản nhân sự mới'}
                   {modalType === 'role' && `Điều chuyển vai trò · ${targetUser?.fullName}`}
                   {modalType === 'status' && (targetUser?.isActive ? `Khóa tài khoản · ${targetUser?.fullName}` : `Mở khóa tài khoản · ${targetUser?.fullName}`)}
                   {modalType === 'password' && `Đặt lại mật khẩu · ${targetUser?.fullName}`}
                 </h2>
               </div>
-              <button type="button" className="sort-toggle" style={{ padding: '6px 8px' }} onClick={closeModal} disabled={submitting} aria-label="Đóng">
+              <button
+                type="button"
+                className="sort-toggle"
+                style={{ padding: '6px 8px', flexShrink: 0 }}
+                onClick={closeModal}
+                disabled={submitting}
+                aria-label="Đóng"
+              >
                 <X size={16} aria-hidden="true" />
               </button>
             </div>
 
-            <form className="case-form" onSubmit={handleSubmitModal} style={{ marginTop: 14 }}>
+            <form className="case-form admin-modal-form" onSubmit={handleSubmitModal} style={{ marginTop: 14 }}>
               {modalType === 'create' && (
                 <>
                   <label htmlFor="user-fullname">Họ và tên</label>
@@ -783,7 +846,7 @@ export default function AdminUsersPage() {
 
                   <PasswordField
                     id="user-password"
-                    label="Mật khẩu khởi tạo"
+                    label="Mật khẩu tạm thời"
                     value={password}
                     onChange={setPassword}
                     placeholder="Nhập hoặc bấm nút tạo ngẫu nhiên"
@@ -795,9 +858,14 @@ export default function AdminUsersPage() {
                     <option value="Manager">Kiểm soát viên (Manager)</option>
                     <option value="Admin">Quản trị viên (Admin)</option>
                   </select>
-                  <p className="cell-time" style={{ fontSize: '0.78rem', margin: '4px 0 0' }}>
+                  <p className="cell-time" style={{ ...HINT_STYLE, fontSize: '0.78rem' }}>
                     {selectedRoleCfg.desc}
                   </p>
+                  {selectedRole === 'Admin' && (
+                    <p className="case-message warn" style={{ marginTop: 8 }}>
+                      Admin có toàn quyền quản trị người dùng, cấu hình ngưỡng rủi ro và xem toàn bộ nhật ký. Chỉ cấp cho người thật sự cần.
+                    </p>
+                  )}
                 </>
               )}
 
@@ -833,19 +901,19 @@ export default function AdminUsersPage() {
                     <option value="Manager">Kiểm soát viên (Manager)</option>
                     <option value="Admin">Quản trị viên (Admin)</option>
                   </select>
-                  <p className="cell-time" style={{ fontSize: '0.78rem', margin: '4px 0 0' }}>
+                  <p className="cell-time" style={{ ...HINT_STYLE, fontSize: '0.78rem' }}>
                     {selectedRoleCfg.desc}
                   </p>
 
                   {targetUser?.role === 'Officer' && selectedRole !== 'Officer' && (
                     <p className="case-message warn" style={{ marginTop: 8 }}>
-                      Nếu điều tra viên này đang giữ cảnh báo hoặc hồ sơ chưa xử lý xong, hãy nhờ Manager gán lại
-                      trước khi đổi vai trò để không bỏ sót công việc.
+                      Các cảnh báo đang xử lý của người này sẽ được trả về hàng đợi để Manager phân công lại.
+                      Hồ sơ đã mở vẫn giữ nguyên.
                     </p>
                   )}
-                  {targetUser?.role === 'Admin' && selectedRole !== 'Admin' && (
+                  {selectedRole === 'Admin' && targetUser?.role !== 'Admin' && (
                     <p className="case-message warn" style={{ marginTop: 8 }}>
-                      Tài khoản này đang là Admin. Hệ thống luôn cần ít nhất một Admin đang hoạt động.
+                      Admin có toàn quyền quản trị người dùng, cấu hình ngưỡng rủi ro và xem toàn bộ nhật ký. Chỉ cấp cho người thật sự cần.
                     </p>
                   )}
                 </>
@@ -856,6 +924,7 @@ export default function AdminUsersPage() {
                   {targetUser?.isActive
                     ? `Tài khoản ${targetUser?.email} sẽ bị chặn đăng nhập ngay lập tức. Lịch sử điều tra trước đây vẫn được giữ nguyên.`
                     : `Tài khoản ${targetUser?.email} sẽ được khôi phục quyền truy cập hệ thống.`}
+                  {targetUser?.isActive && targetUser?.role === 'Officer' && ' Các cảnh báo đang xử lý sẽ được trả về hàng đợi.'}
                 </p>
               )}
 
@@ -890,13 +959,17 @@ export default function AdminUsersPage() {
                     onChange={(e) => setReason(e.target.value)}
                     required
                   />
-                  <p className="cell-time" style={{ fontSize: '0.76rem', margin: '2px 0 0', textAlign: 'right' }}>
+                  <p className="cell-time" style={{ ...HINT_STYLE, margin: '2px 0 0', textAlign: 'right' }}>
                     {reason.length}/{MAX_REASON_LEN}
                   </p>
                 </>
               )}
 
-              {modalError && <p className="detail-action-error" role="alert">{modalError}</p>}
+              {modalError && (
+                <p className="detail-action-error" role="alert" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                  {modalError}
+                </p>
+              )}
 
               <div className="case-form-actions" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
                 <button type="button" className="sort-toggle" onClick={closeModal} disabled={submitting}>
@@ -908,7 +981,7 @@ export default function AdminUsersPage() {
                   style={{ minHeight: 40, padding: '8px 18px' }}
                   disabled={submitDisabled}
                 >
-                  {submitting ? 'Đang lưu...' : 'Xác nhận'}
+                  {submitting ? 'Đang lưu...' : submitLabel}
                 </button>
               </div>
             </form>

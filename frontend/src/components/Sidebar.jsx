@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BriefcaseBusiness, ChevronDown, ClipboardCheck,
@@ -12,7 +12,7 @@ const OVERVIEW_SUBITEMS = [
 ];
 
 const ADMIN_NAV_ITEMS = [
-  { label: 'Người dùng & Phân quyền', to: '/admin/users', icon: Users },
+  { label: 'Người dùng', to: '/admin/users', icon: Users },
   { label: 'Cấu hình mô hình', to: '/admin/risk-config', icon: SlidersHorizontal },
   { label: 'Nhật ký kiểm toán', to: '/admin/audit-logs', icon: ScrollText },
 ];
@@ -22,12 +22,20 @@ export default function Sidebar({ role }) {
   const navigate = useNavigate();
   const isOverviewActive = location.pathname.startsWith('/dashboard');
   const [overviewOpen, setOverviewOpen] = useState(isOverviewActive);
+  const [prevOverviewActive, setPrevOverviewActive] = useState(isOverviewActive);
 
-  useEffect(() => {
+  if (prevOverviewActive !== isOverviewActive) {
+    setPrevOverviewActive(isOverviewActive);
     if (isOverviewActive) {
       setOverviewOpen(true);
     }
-  }, [isOverviewActive]);
+  }
+
+  // useEffect(() => {
+  //   if (isOverviewActive) {
+  //     setOverviewOpen(true);
+  //   }
+  // }, [isOverviewActive]);
 
   const handleOverviewToggle = () => {
     if (!isOverviewActive) {

@@ -1,103 +1,125 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowRight, Download, Eye, FileText,
-  Lock, ScrollText, Search, ShieldCheck, SlidersHorizontal, UserCog, X,
+  ScrollText, Search, ShieldCheck, SlidersHorizontal, UserCog, X,
 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import Modal from '../components/Modal';
 import Pagination from '../components/Pagination';
 import { getErrorMessage } from './alertShared';
 
 const PAGE_SIZE = 15;
 
+const PROPOSAL_ENTITY_META = {
+  label: 'Đề xuất xử lý',
+  color: '#fb923c',
+  bg: 'rgba(249, 115, 22, 0.16)',
+  border: 'rgba(251, 146, 60, 0.42)',
+};
+
 const ENTITY_META = {
   User: {
     label: 'Tài khoản',
-    color: '#c084fc',
-    bg: 'rgba(168, 85, 247, 0.14)',
-    border: 'rgba(168, 85, 247, 0.35)',
+    color: '#a3e635',
+    bg: 'rgba(132, 204, 22, 0.15)',
+    border: 'rgba(163, 230, 53, 0.38)',
   },
   RiskPolicy: {
-    label: 'Chính sách rủi ro',
+    label: 'Ngưỡng rủi ro',
     color: '#fbbf24',
-    bg: 'rgba(245, 158, 11, 0.14)',
-    border: 'rgba(245, 158, 11, 0.35)',
+    bg: 'rgba(245, 158, 11, 0.15)',
+    border: 'rgba(251, 191, 36, 0.38)',
   },
   Alert: {
     label: 'Cảnh báo',
     color: '#60a5fa',
-    bg: 'rgba(59, 130, 246, 0.14)',
-    border: 'rgba(59, 130, 246, 0.35)',
+    bg: 'rgba(59, 130, 246, 0.15)',
+    border: 'rgba(96, 165, 250, 0.38)',
   },
   Case: {
     label: 'Hồ sơ điều tra',
     color: '#34d399',
-    bg: 'rgba(16, 185, 129, 0.14)',
-    border: 'rgba(16, 185, 129, 0.35)',
+    bg: 'rgba(16, 185, 129, 0.15)',
+    border: 'rgba(52, 211, 153, 0.38)',
   },
-  CaseActionProposal: {
-    label: 'Đề xuất xử lý',
-    color: '#f472b6',
-    bg: 'rgba(236, 72, 153, 0.14)',
-    border: 'rgba(236, 72, 153, 0.35)',
+  Proposal: PROPOSAL_ENTITY_META,
+  CaseActionProposal: PROPOSAL_ENTITY_META,
+  AuditLog: {
+    label: 'Nhật ký hệ thống',
+    color: '#93c5fd',
+    bg: 'rgba(59, 130, 246, 0.15)',
+    border: 'rgba(147, 197, 253, 0.38)',
   },
 };
 
 const ACTION_LABELS = {
+  // Xác thực & Tài khoản
+  LoginSuccess: 'Đăng nhập thành công',
+  LoginFailed: 'Đăng nhập thất bại',
+  ChangePassword: 'Đổi mật khẩu cá nhân',
   CreateUser: 'Tạo tài khoản mới',
-  ChangeRole: 'Điều chuyển vai trò',
+  ChangeUserRole: 'Điều chuyển vai trò',
   UpdateUserRole: 'Điều chuyển vai trò',
   LockUser: 'Khóa tài khoản',
   UnlockUser: 'Mở khóa tài khoản',
-  UpdateUserStatus: 'Thay đổi trạng thái tài khoản',
-  ResetPassword: 'Đặt lại mật khẩu',
+  ResetUserPassword: 'Đặt lại mật khẩu tạm',
+  ResetPassword: 'Đặt lại mật khẩu tạm',
+
+  // Ngưỡng rủi ro (Maker-Checker & Direct)
+  ProposeRiskPolicy: 'Đề xuất ngưỡng rủi ro',
+  ApproveRiskPolicy: 'Phê duyệt ngưỡng rủi ro',
+  RejectRiskPolicy: 'Từ chối đề xuất ngưỡng',
+  CancelRiskPolicyProposal: 'Hủy đề xuất ngưỡng',
   UpdateRiskPolicy: 'Cập nhật ngưỡng rủi ro',
+
+  // Kiểm toán
+  ExportAuditLogs: 'Xuất nhật ký CSV',
+
+  // Cảnh báo & Hồ sơ điều tra
   AssignAlert: 'Phân công cảnh báo',
-  ResolveAlert: 'Kết luận cảnh báo',
-  CreateCase: 'Khởi tạo hồ sơ điều tra',
-  CloseCase: 'Đóng hồ sơ điều tra',
+  AcceptAlert: 'Tiếp nhận cảnh báo',
+  SubmitForApproval: 'Gửi duyệt cảnh báo',
+  ApproveAlert: 'Phê duyệt cảnh báo',
+  RejectAlert: 'Từ chối cảnh báo',
+  ResolveAlert: 'Xử lý xong cảnh báo',
+  CloseAlert: 'Đóng cảnh báo',
+  CreateCase: 'Tạo hồ sơ điều tra',
+  AddAlertToCase: 'Thêm cảnh báo vào hồ sơ',
+  MergeAlertsToCase: 'Gộp cảnh báo vào hồ sơ',
+  UnmergeAlertFromCase: 'Tách cảnh báo khỏi hồ sơ',
+  InvestigateCase: 'Bắt đầu điều tra',
+  AddInvestigationNote: 'Thêm ghi chú điều tra',
+  AddActionProposal: 'Gửi đề xuất biện pháp',
   ProposeAction: 'Gửi đề xuất biện pháp',
   ApproveProposal: 'Phê duyệt đề xuất',
   RejectProposal: 'Từ chối đề xuất',
+  CloseCase: 'Đóng hồ sơ điều tra',
 };
 
-const MODAL_STYLE = {
-  overlay: {
-    position: 'fixed',
-    inset: 0,
-    zIndex: 1000,
-    backgroundColor: 'rgba(2, 6, 23, 0.78)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 16,
-  },
-  card: {
-    width: '100%',
-    maxWidth: 560,
-    maxHeight: '92vh',
-    overflowY: 'auto',
-    backgroundColor: '#0f172a',
-    border: '1px solid rgba(148, 163, 184, 0.24)',
-    borderRadius: 14,
-    padding: 22,
-    boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55)',
-  },
+const DIFF_LABELS = {
+  alertThreshold: 'AlertThreshold',
+  highConfidenceScore: 'HighConfidenceScore',
+  largeAmount: 'LargeAmount',
 };
 
-function formatShortDateTime(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+function parseUtcDate(value) {
+  if (!value) return null;
+  const raw = String(value);
+  const normalized = /Z$|[+-]\d{2}:\d{2}$/.test(raw) ? raw : `${raw}Z`;
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function formatFullDateTime(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+// Thống nhất múi giờ UTC+7 (Việt Nam) giữa giao diện và file CSV
+function formatVnDateTime(value, withSeconds = false) {
+  const date = parseUtcDate(value);
+  if (!date) return '—';
+  const vn = new Date(date.getTime() + 7 * 60 * 60 * 1000);
   const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+  const time = withSeconds
+    ? `${pad(vn.getUTCHours())}:${pad(vn.getUTCMinutes())}:${pad(vn.getUTCSeconds())}`
+    : `${pad(vn.getUTCHours())}:${pad(vn.getUTCMinutes())}`;
+  return `${time} ${pad(vn.getUTCDate())}/${pad(vn.getUTCMonth() + 1)}/${vn.getUTCFullYear()}`;
 }
 
 function getActionTitle(action) {
@@ -113,6 +135,46 @@ function getEntityBadge(entityType) {
   };
 }
 
+function parseDetailsToRows(details) {
+  if (!details) return { rows: [], rawText: '' };
+
+  // Dạng 1: JSON diff {"alertThreshold":{"old":0.32,"new":0.30}}
+  try {
+    const parsed = JSON.parse(details);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const rows = Object.entries(parsed)
+        .filter(([, v]) => v && typeof v === 'object' && 'old' in v && 'new' in v)
+        .map(([k, v]) => ({
+          field: DIFF_LABELS[k] || k,
+          oldVal: String(v.old),
+          newVal: String(v.new),
+        }));
+      if (rows.length > 0) return { rows, rawText: '' };
+    }
+  } catch {
+    // Thử parse dạng chuỗi phân tách "Field: old → new"
+  }
+
+  const parts = String(details).split('|').map((s) => s.trim()).filter(Boolean);
+  const parsedRows = [];
+  for (const part of parts) {
+    const match = part.match(/^([^:]+):\s*(.+?)\s*(?:→|->)\s*(.+)$/);
+    if (match) {
+      parsedRows.push({
+        field: match[1].trim(),
+        oldVal: match[2].trim(),
+        newVal: match[3].trim(),
+      });
+    }
+  }
+
+  if (parsedRows.length > 0 && parsedRows.length === parts.length) {
+    return { rows: parsedRows, rawText: '' };
+  }
+
+  return { rows: [], rawText: String(details) };
+}
+
 export default function AdminAuditLogsPage() {
   const [logs, setLogs] = useState([]);
   const [counts, setCounts] = useState({ all: 0, user: 0, policy: 0, ops: 0 });
@@ -124,9 +186,10 @@ export default function AdminAuditLogsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState('');
 
   // Filters
-  const [scope, setScope] = useState('all'); // 'all' | 'user' | 'policy' | 'ops'
+  const [scope, setScope] = useState('all');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [actorFilter, setActorFilter] = useState('');
@@ -139,7 +202,6 @@ export default function AdminAuditLogsPage() {
 
   const seqRef = useRef(0);
 
-  // Debounce tìm kiếm
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(searchInput.trim());
@@ -148,15 +210,46 @@ export default function AdminAuditLogsPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  // Nhấn Esc đóng modal chi tiết
+
+  const [summaryError, setSummaryError] = useState('');
+
+  const fetchSummary = useCallback(async (signal) => {
+    setSummaryError('');
+    try {
+      const res = await axiosClient.get('/admin/audit-logs/summary', {
+        params: {
+          actorId: actorFilter || undefined,
+          action: actionFilter || undefined,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
+          search: search || undefined,
+        },
+        signal,
+      });
+      const data = res.data || {};
+      setCounts(data.counts || {
+        all: data.all ?? 0,
+        user: data.user ?? 0,
+        policy: data.policy ?? 0,
+        ops: data.ops ?? 0,
+      });
+      setActors(Array.isArray(data.actors) ? data.actors : []);
+      setActions(Array.isArray(data.actions) ? data.actions : []);
+    } catch (err) {
+      if (err.name === 'CanceledError' || err.code === 'ERR_CANCELED') return;
+      setCounts({ all: 0, user: 0, policy: 0, ops: 0 });
+      setSummaryError(getErrorMessage(err));
+    }
+  }, [actorFilter, actionFilter, fromDate, toDate, search]);
+
   useEffect(() => {
-    if (!selectedLog) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setSelectedLog(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => { fetchSummary(controller.signal); }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedLog]);
+  }, [fetchSummary]);
 
   const buildParams = useCallback((overridePage) => ({
     page: overridePage ?? page,
@@ -186,9 +279,6 @@ export default function AdminAuditLogsPage() {
 
       setLogs(Array.isArray(data.items) ? data.items : []);
       setTotalCount(total);
-      if (data.counts) setCounts(data.counts);
-      if (Array.isArray(data.actors)) setActors(data.actors);
-      if (Array.isArray(data.actions)) setActions(data.actions);
       setError('');
     } catch (err) {
       if (seq === seqRef.current) {
@@ -202,17 +292,23 @@ export default function AdminAuditLogsPage() {
   }, [buildParams, page]);
 
   useEffect(() => {
-    fetchLogs();
+    const timer = setTimeout(() => { fetchLogs(); }, 0);
+    return () => clearTimeout(timer);
   }, [fetchLogs]);
 
   const handleExportCsv = async () => {
     if (exporting) return;
     setExporting(true);
+    setExportNotice('');
     try {
       const res = await axiosClient.get('/admin/audit-logs/export', {
         params: buildParams(1),
         responseType: 'blob',
       });
+
+      const truncated = res.headers?.['x-export-truncated'] === 'true';
+      const exportedCount = Number(res.headers?.['x-export-count'] || 0);
+
       const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8;' });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -222,6 +318,17 @@ export default function AdminAuditLogsPage() {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
+
+      if (truncated) {
+        setExportNotice(
+          `Lưu ý: Tệp CSV chỉ xuất tối đa 5.000 bản ghi mới nhất (trên tổng ${totalCount.toLocaleString('vi-VN')} bản ghi khớp bộ lọc). Hãy thu hẹp khoảng ngày để xuất đầy đủ.`
+        );
+      } else if (exportedCount > 0) {
+        setExportNotice(`Đã xuất thành công ${exportedCount.toLocaleString('vi-VN')} bản ghi ra tệp CSV (múi giờ UTC+7).`);
+      }
+
+      fetchSummary();
+      fetchLogs();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -241,6 +348,7 @@ export default function AdminAuditLogsPage() {
 
   const hasFilter = Boolean(searchInput || actorFilter || actionFilter || fromDate || toDate);
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const selectedDetails = selectedLog ? parseDetailsToRows(selectedLog.details) : { rows: [], rawText: '' };
 
   return (
     <div className="fade-in">
@@ -248,88 +356,125 @@ export default function AdminAuditLogsPage() {
         <div>
           <h1 className="page-title">Nhật ký kiểm toán hệ thống</h1>
           <p className="page-subtitle">
-            Truy vết bất biến mọi thay đổi phân quyền, cấu hình ngưỡng rủi ro và quyết định xử lý nghiệp vụ
+            Truy vết mọi hoạt động xác thực, phân quyền, điều chỉnh ngưỡng rủi ro và quyết định xử lý nghiệp vụ
           </p>
         </div>
+      </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span
-            className="badge"
-            title="Dữ liệu kiểm toán chỉ được ghi nối tiếp, không có API chỉnh sửa hay xóa"
-            style={{
-              padding: '6px 11px',
-              color: '#93c5fd',
-              backgroundColor: 'rgba(59, 130, 246, 0.12)',
-              borderColor: 'rgba(59, 130, 246, 0.35)',
-            }}
+      {/* Hàng tab phân nhóm + nút Xuất CSV nằm ngang hàng */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+          marginBottom: 14,
+        }}
+      >
+        <div
+          className="scope-tabs"
+          role="group"
+          aria-label="Nhóm nhật ký kiểm toán"
+          style={{ marginBottom: 0 }}
+        >
+          <button
+            type="button"
+            className={`scope-tab ${scope === 'all' ? 'active' : ''}`}
+            onClick={() => { setScope('all'); setPage(1); }}
           >
-            <Lock size={13} aria-hidden="true" />
-            Chỉ đọc · Bất biến
-          </span>
+            Tất cả nhật ký
+            <span className="scope-count">{counts.all}</span>
+          </button>
 
           <button
             type="button"
-            className="sort-toggle"
-            onClick={handleExportCsv}
-            disabled={exporting || totalCount === 0}
-            title="Xuất danh sách nhật ký theo bộ lọc hiện tại ra file CSV"
+            className={`scope-tab ${scope === 'user' ? 'active' : ''}`}
+            onClick={() => { setScope('user'); setPage(1); }}
           >
-            <Download size={14} aria-hidden="true" />
-            {exporting ? 'Đang xuất...' : 'Xuất CSV'}
+            <UserCog size={14} aria-hidden="true" />
+            Tài khoản &amp; Đăng nhập
+            <span className="scope-count">{counts.user}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`scope-tab ${scope === 'policy' ? 'active' : ''}`}
+            onClick={() => { setScope('policy'); setPage(1); }}
+          >
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            Ngưỡng rủi ro
+            <span className="scope-count">{counts.policy}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`scope-tab ${scope === 'ops' ? 'active' : ''}`}
+            onClick={() => { setScope('ops'); setPage(1); }}
+          >
+            
+            <ShieldCheck size={14} aria-hidden="true" />
+            Nghiệp vụ &amp; Hệ thống
+            <span className="scope-count">{counts.ops}</span>
           </button>
         </div>
-      </div>
-
-      {/* Tab phân nhóm nghiệp vụ */}
-      <div className="scope-tabs" role="group" aria-label="Nhóm nhật ký kiểm toán">
-        <button
-          type="button"
-          className={`scope-tab ${scope === 'all' ? 'active' : ''}`}
-          onClick={() => { setScope('all'); setPage(1); }}
-        >
-          Tất cả nhật ký
-          <span className="scope-count">{counts.all}</span>
-        </button>
 
         <button
           type="button"
-          className={`scope-tab ${scope === 'user' ? 'active' : ''}`}
-          onClick={() => { setScope('user'); setPage(1); }}
+          className="sort-toggle"
+          style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+          onClick={handleExportCsv}
+          disabled={exporting || totalCount === 0}
+          title="Xuất danh sách nhật ký theo bộ lọc hiện tại ra file CSV"
         >
-          <UserCog size={14} aria-hidden="true" />
-          Tài khoản & Phân quyền
-          <span className="scope-count">{counts.user}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`scope-tab ${scope === 'policy' ? 'active' : ''}`}
-          onClick={() => { setScope('policy'); setPage(1); }}
-        >
-          <SlidersHorizontal size={14} aria-hidden="true" />
-          Chính sách rủi ro
-          <span className="scope-count">{counts.policy}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`scope-tab ${scope === 'ops' ? 'active' : ''}`}
-          onClick={() => { setScope('ops'); setPage(1); }}
-        >
-          <ShieldCheck size={14} aria-hidden="true" />
-          Nghiệp vụ điều tra
-          <span className="scope-count">{counts.ops}</span>
+          <Download size={14} aria-hidden="true" />
+          {exporting ? 'Đang xuất...' : 'Xuất CSV'}
         </button>
       </div>
+{exportNotice && (
+        <p className="case-message success" role="status" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ flex: 1 }}>{exportNotice}</span>
+          <button
+            type="button"
+            onClick={() => setExportNotice('')}
+            aria-label="Đóng thông báo"
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', display: 'flex', padding: 2 }}
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        </p>
+      )}
 
-      {/* Thanh công cụ lọc */}
-      <div className="toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
-        <div className="toolbar-left" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <label className="search-box">
-            <Search size={15} aria-hidden="true" />
+      {/* Thanh công cụ lọc thu gọn trên 1 hàng */}
+      <div
+        className="toolbar"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div
+          className="toolbar-left"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            flex: '1 1 auto',
+            minWidth: 0,
+          }}
+        >
+          <label
+            className="search-box"
+            style={{ width: 190, minWidth: 150, flex: '1 1 160px', maxWidth: 220 }}
+          >
+            <Search size={14} aria-hidden="true" />
             <input
               type="search"
-              placeholder="Tìm lý do, chi tiết, mã đối tượng (#ID)..."
+              placeholder="Tìm lý do, chi tiết, #ID..."
               aria-label="Tìm kiếm nhật ký kiểm toán"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
@@ -338,6 +483,7 @@ export default function AdminAuditLogsPage() {
 
           <select
             className="select-dark"
+            style={{ width: 160, minWidth: 135 }}
             aria-label="Lọc theo người thực hiện"
             value={actorFilter}
             onChange={(e) => { setActorFilter(e.target.value); setPage(1); }}
@@ -352,6 +498,7 @@ export default function AdminAuditLogsPage() {
 
           <select
             className="select-dark"
+            style={{ width: 160, minWidth: 135 }}
             aria-label="Lọc theo loại hành động"
             value={actionFilter}
             onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}
@@ -364,11 +511,17 @@ export default function AdminAuditLogsPage() {
             ))}
           </select>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
             <input
               type="date"
               className="select-dark"
-              style={{ backgroundImage: 'none', paddingRight: 10 }}
+              style={{
+                backgroundImage: 'none',
+                width: 150,
+                minWidth: 150,
+                padding: '0 10px',
+                colorScheme: 'dark',
+              }}
               aria-label="Từ ngày"
               title="Từ ngày"
               value={fromDate}
@@ -378,7 +531,13 @@ export default function AdminAuditLogsPage() {
             <input
               type="date"
               className="select-dark"
-              style={{ backgroundImage: 'none', paddingRight: 10 }}
+              style={{
+                backgroundImage: 'none',
+                width: 150,
+                minWidth: 150,
+                padding: '0 10px',
+                colorScheme: 'dark',
+              }}
               aria-label="Đến ngày"
               title="Đến ngày"
               value={toDate}
@@ -387,20 +546,44 @@ export default function AdminAuditLogsPage() {
           </div>
 
           {hasFilter && (
-            <button type="button" className="sort-toggle" onClick={clearFilters}>
+            <button
+              type="button"
+              className="sort-toggle"
+              style={{ padding: '0 10px', whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={clearFilters}
+              title="Xóa toàn bộ bộ lọc đang chọn"
+            >
               <X size={14} aria-hidden="true" />
-              Xóa bộ lọc
+              Xóa lọc
             </button>
           )}
         </div>
-
-        <div className="toolbar-right">
-          <span className="header-badge">
-            <ScrollText size={15} aria-hidden="true" />
+        
+        <div className="toolbar-right" style={{ flexShrink: 0, marginLeft: 'auto' }}>
+          <span className="header-badge" style={{ whiteSpace: 'nowrap' }}>
+            <ScrollText size={14} aria-hidden="true" />
             {totalCount.toLocaleString('vi-VN')} bản ghi
           </span>
         </div>
       </div>
+
+      {summaryError && (
+        <p
+          className="case-message error"
+          role="alert"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+        >
+          <span>Không tải được thống kê nhóm nhật ký: {summaryError}</span>
+          <button
+            type="button"
+            className="sort-toggle"
+            style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+            onClick={() => fetchSummary()}
+          >
+            Thử lại
+          </button>
+        </p>
+      )}
 
       {/* Bảng dữ liệu nhật ký */}
       <div className="page-card" aria-busy={loading}>
@@ -433,7 +616,7 @@ export default function AdminAuditLogsPage() {
                     <th scope="col" style={{ width: '18%', padding: '12px 10px' }}>Người thực hiện</th>
                     <th scope="col" style={{ width: '14%', padding: '12px 10px' }}>Đối tượng</th>
                     <th scope="col" style={{ width: '17%', padding: '12px 10px' }}>Hành động</th>
-                    <th scope="col" style={{ width: '24%', padding: '12px 10px' }}>Biến động & Lý do</th>
+                    <th scope="col" style={{ width: '23%', padding: '12px 10px' }}>Biến động & Lý do</th>
                     <th scope="col" style={{ width: '8%', padding: '12px 10px', textAlign: 'center' }}>Chi tiết</th>
                   </tr>
                 </thead>
@@ -441,21 +624,34 @@ export default function AdminAuditLogsPage() {
                   {logs.map((item) => {
                     const entityCfg = getEntityBadge(item.entityType);
                     const hasStatusDiff = Boolean(item.oldStatus || item.newStatus);
+                    const parsedDiff = parseDetailsToRows(item.details);
 
                     return (
-                      <tr key={item.auditLogId} className="clickable-row" onClick={() => setSelectedLog(item)}>
+                      <tr
+                        key={item.auditLogId}
+                        className="clickable-row"
+                        tabIndex={0}
+                        aria-label={`Xem chi tiết bản ghi kiểm toán #${item.auditLogId}: ${getActionTitle(item.action)}`}
+                        onClick={() => setSelectedLog(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedLog(item);
+                          }
+                        }}
+                      >
                         <td style={{ padding: '12px 10px', whiteSpace: 'nowrap' }}>
                           <span className="cell-id">#{item.auditLogId}</span>
                         </td>
 
                         <td style={{ padding: '12px 10px', whiteSpace: 'nowrap' }}>
-                          <span className="cell-time">{formatShortDateTime(item.createdAt)}</span>
+                          <span className="cell-time">{formatVnDateTime(item.createdAt, false)}</span>
                         </td>
 
                         <td style={{ padding: '12px 10px' }}>
                           <div className="cell-name" style={{ fontSize: '0.86rem' }}>{item.actorName}</div>
                           <div className="cell-time" style={{ fontSize: '0.76rem', marginTop: 2 }}>
-                            {item.actorEmail || `ID #${item.userId}`}
+                            {item.actorEmail || (item.userId ? `ID #${item.userId}` : '—')}
                           </div>
                         </td>
 
@@ -468,7 +664,7 @@ export default function AdminAuditLogsPage() {
                               borderColor: entityCfg.border,
                             }}
                           >
-                            {entityCfg.label} #{item.entityId}
+                            {entityCfg.label}{item.entityId > 0 ? ` #${item.entityId}` : ''}
                           </span>
                         </td>
 
@@ -490,11 +686,29 @@ export default function AdminAuditLogsPage() {
                             </div>
                           )}
 
-                          {item.details && (
-                            <div style={{ fontSize: '0.8rem', color: '#93c5fd', fontWeight: 600, lineHeight: 1.35 }}>
-                              {item.details}
+                          {parsedDiff.rows.length > 0 ? (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 3 }}>
+                              {parsedDiff.rows.map((r) => (
+                                <span
+                                  key={r.field}
+                                  style={{
+                                    fontSize: '0.74rem',
+                                    padding: '2px 6px',
+                                    borderRadius: 5,
+                                    background: 'rgba(59, 130, 246, 0.12)',
+                                    color: '#93c5fd',
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {r.field}: {r.oldVal} → {r.newVal}
+                                </span>
+                              ))}
                             </div>
-                          )}
+                          ) : parsedDiff.rawText ? (
+                            <div style={{ fontSize: '0.8rem', color: '#93c5fd', fontWeight: 600, lineHeight: 1.35 }}>
+                              {parsedDiff.rawText}
+                            </div>
+                          ) : null}
 
                           {item.reason ? (
                             <div
@@ -547,33 +761,26 @@ export default function AdminAuditLogsPage() {
         )}
       </div>
 
-      {/* Hộp thoại xem chi tiết bản ghi kiểm toán (Read-only) */}
-      {selectedLog && (
-        <div role="dialog" aria-modal="true" style={MODAL_STYLE.overlay} onClick={() => setSelectedLog(null)}>
-          <div style={MODAL_STYLE.card} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-              <div>
-                <p className="detail-eyebrow">Hồ sơ truy vết kiểm toán · Bản ghi #{selectedLog.auditLogId}</p>
-                <h2 style={{ margin: '4px 0 0', fontSize: 18, color: '#f8fafc' }}>
-                  {getActionTitle(selectedLog.action)}
-                </h2>
-              </div>
-              <button
-                type="button"
-                className="sort-toggle"
-                style={{ padding: '6px 8px' }}
-                onClick={() => setSelectedLog(null)}
-                aria-label="Đóng"
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+      {/* Modal xem chi tiết bản ghi kiểm toán dùng component Modal chung */}
+      <Modal
+        open={Boolean(selectedLog)}
+        onClose={() => setSelectedLog(null)}
+        maxWidth={560}
+        title={selectedLog ? getActionTitle(selectedLog.action) : ''}
+        subtitle={selectedLog ? `Hồ sơ truy vết kiểm toán · Bản ghi #${selectedLog.auditLogId}` : ''}
+        footer={
+          <button type="button" className="sort-toggle" onClick={() => setSelectedLog(null)}>
+            Đóng
+          </button>
+        }
+      >
+        {selectedLog && (
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
               <div style={{ padding: 12, borderRadius: 10, background: 'var(--panel-alt)', border: '1px solid var(--border)' }}>
                 <div className="cell-time" style={{ fontSize: '0.74rem' }}>Thời điểm ghi nhận</div>
                 <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text)', marginTop: 3 }}>
-                  {formatFullDateTime(selectedLog.createdAt)}
+                  {formatVnDateTime(selectedLog.createdAt, true)}
                 </div>
               </div>
 
@@ -588,7 +795,7 @@ export default function AdminAuditLogsPage() {
               <div style={{ padding: 12, borderRadius: 10, background: 'var(--panel-alt)', border: '1px solid var(--border)' }}>
                 <div className="cell-time" style={{ fontSize: '0.74rem' }}>Đối tượng tác động</div>
                 <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text)', marginTop: 3 }}>
-                  {selectedLog.entityType} #{selectedLog.entityId}
+                  {selectedLog.entityType}{selectedLog.entityId > 0 ? ` #${selectedLog.entityId}` : ''}
                 </div>
               </div>
 
@@ -611,14 +818,37 @@ export default function AdminAuditLogsPage() {
               </div>
             )}
 
-            {selectedLog.details && (
+            {/* Bảng biến động Giá trị cũ → Giá trị mới */}
+            {selectedDetails.rows.length > 0 ? (
+              <div style={{ marginTop: 12 }}>
+                <div className="cell-time" style={{ fontSize: '0.74rem', marginBottom: 6 }}>Bảng đối chiếu thay đổi</div>
+                <table className="data-table" style={{ width: '100%', minWidth: 0, fontSize: '0.82rem' }}>
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ padding: '7px 10px' }}>Thuộc tính</th>
+                      <th scope="col" style={{ padding: '7px 10px' }}>Giá trị cũ</th>
+                      <th scope="col" style={{ padding: '7px 10px' }}>Giá trị mới</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedDetails.rows.map((r) => (
+                      <tr key={r.field}>
+                        <td style={{ padding: '7px 10px', fontWeight: 600 }}>{r.field}</td>
+                        <td style={{ padding: '7px 10px', color: 'var(--text-soft)' }}>{r.oldVal}</td>
+                        <td style={{ padding: '7px 10px', color: '#60a5fa', fontWeight: 700 }}>{r.newVal}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : selectedDetails.rawText ? (
               <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: 'var(--panel-alt)', border: '1px solid var(--border)' }}>
-                <div className="cell-time" style={{ fontSize: '0.74rem', marginBottom: 4 }}>Chi tiết thay đổi</div>
+                <div className="cell-time" style={{ fontSize: '0.74rem', marginBottom: 4 }}>Chi tiết ghi nhận</div>
                 <div style={{ fontSize: '0.86rem', color: '#93c5fd', fontWeight: 600, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
-                  {selectedLog.details}
+                  {selectedDetails.rawText}
                 </div>
               </div>
-            )}
+            ) : null}
 
             <div style={{ marginTop: 12, padding: 12, borderRadius: 10, background: 'var(--panel-alt)', border: '1px solid var(--border)' }}>
               <div className="cell-time" style={{ fontSize: '0.74rem', marginBottom: 4 }}>Lý do / Căn cứ nghiệp vụ</div>
@@ -626,15 +856,9 @@ export default function AdminAuditLogsPage() {
                 {selectedLog.reason || 'Không có ghi chú lý do kèm theo.'}
               </div>
             </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-              <button type="button" className="sort-toggle" onClick={() => setSelectedLog(null)}>
-                Đóng
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }

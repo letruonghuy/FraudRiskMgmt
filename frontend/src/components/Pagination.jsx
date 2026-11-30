@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 
 export default function Pagination({
@@ -12,10 +12,12 @@ export default function Pagination({
   ariaLabel = 'Phân trang',
 }) {
   const [inputValue, setInputValue] = useState(String(page));
+  const [prevPage, setPrevPage] = useState(page);
 
-  useEffect(() => {
+  if (prevPage !== page) {
+    setPrevPage(page);
     setInputValue(String(page));
-  }, [page]);
+  }
 
   if (totalPages <= 1) return null;
 
