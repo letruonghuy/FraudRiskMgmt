@@ -87,13 +87,15 @@ export default function AlertListPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  const currentUserId = user?.userId;
+
   const isMergeable = useCallback((alert) => (
     role === 'Officer' &&
     !alert.caseId &&
-    user?.userId != null &&
-    String(alert.assignedTo) === String(user.userId) &&
+    currentUserId != null &&
+    String(alert.assignedTo) === String(currentUserId) &&
     ['Assigned', 'UnderReview', 'Reopened'].includes(alert.status)
-  ), [role, user?.userId]);
+  ), [role, currentUserId]);
 
   const fetchAlertsData = useCallback(async ({ silent = false } = {}) => {
     if (silent && inFlightRef.current) return;
@@ -167,7 +169,8 @@ export default function AlertListPage() {
   }, [page, statusFilter, riskFilter, search, sortKey, scope, role, isMergeable]);
 
   useEffect(() => {
-    fetchAlertsData({ silent: false });
+    const timer = setTimeout(() => { fetchAlertsData({ silent: false }); }, 0);
+    return () => clearTimeout(timer);
   }, [fetchAlertsData, reloadKey]);
 
   // Tự động tải ngầm định kỳ mỗi 3 giây
@@ -304,9 +307,13 @@ export default function AlertListPage() {
     }
   };
 
-  const hasFilter = Boolean((scope !== 'queue' && statusFilter) || riskFilter || search || scope !== 'all');
+  const hasActiveFilter = Boolean((scope !== 'queue' && statusFilter) || riskFilter || search);
   const clearFilters = () => {
-    setSearchInput(''); setSearch(''); setStatus(''); setRisk(''); setScope('all'); setPage(1);
+    setSearchInput('');
+    setSearch('');
+    setStatus('');
+    setRisk('');
+    setPage(1);
   };
 
   const previewPatternCfg = previewData
@@ -417,18 +424,61 @@ export default function AlertListPage() {
             Đang tải dữ liệu...
           </div>
         ) : alerts.length === 0 ? (
-          <div className="empty-state">
-            <AlertTriangle size={48} aria-hidden="true" />
-            <h3>{hasFilter ? 'Không có cảnh báo phù hợp' : 'Chưa có cảnh báo'}</h3>
-            <p>{hasFilter ? 'Thử thay đổi từ khóa hoặc bộ lọc.' : 'Cảnh báo sẽ xuất hiện khi hệ thống ghi nhận giao dịch rủi ro.'}</p>
-            {hasFilter && (
-              <button className="sort-toggle" type="button" onClick={clearFilters}>Xóa bộ lọc</button>
-            )}
-          </div>
+              <div className="empty-state">
+                <AlertTriangle size={48} aria-hidden="true" />
+                {hasActiveFilter ? (
+                  <>
+                    <h3>Không có cảnh báo phù hợp</h3>
+                    <p>Thử thay đổi từ khóa hoặc bộ lọc đang chọn.</p>
+                    <button className="sort-toggle" type="button" onClick={clearFilters}>Xóa bộ lọc</button>
+                  </>
+                ) : scope === 'mine' ? (
+                  <>
+                    <h3>Bạn chưa tiếp nhận cảnh báo nào</h3>
+                    <p>Các cảnh báo bạn nhận xử lý từ Hàng đợi hoặc được phân công sẽ hiển thị tại đây.</p>
+                    {queueCount > 0 && (
+                      <button
+                        className="detail-primary-action"
+                        type="button"
+                        onClick={() => handleScopeChange('queue')}
+                      >
+                        Xem Hàng đợi ({queueCount})
+                      </button>
+                    )}
+                  </>
+                ) : scope === 'queue' ? (
+                  <>
+                    <h3>Hàng đợi đang trống</h3>
+                    <p>Hiện không có cảnh báo mới nào đang chờ tiếp nhận.</p>
+                  </>
+                ) : scope === 'assigned' ? (
+                  <>
+                    <h3>Chưa có cảnh báo nào được phân công</h3>
+                    <p>Các cảnh báo đã giao cho điều tra viên sẽ hiển thị tại đây.</p>
+                  </>
+                ) : (
+                  <>
+                    <h3>Chưa có cảnh báo</h3>
+                    <p>Cảnh báo sẽ xuất hiện khi hệ thống ghi nhận giao dịch rủi ro.</p>
+                  </>
+                )}
+              </div>
         ) : (
           <>
-            <div className="alert-table-scroll" role="region" aria-label="Bảng danh sách cảnh báo" tabIndex={0}>
-              <table className="data-table" aria-label="Danh sách cảnh báo giao dịch">
+            {/* <div className="alert-table-scroll" role="region" aria-label="Bảng danh sách cảnh báo" tabIndex={0}>
+              <table className="data-table" aria-label="Danh sách cảnh báo giao dịch"> */}
+            <div
+              className="alert-table-scroll"
+              role="region"
+              aria-label="Bảng danh sách cảnh báo"
+              tabIndex={0}
+              style={{ overflowX: 'visible' }}
+            >
+              <table
+                className="data-table alert-compact-table"
+                aria-label="Danh sách cảnh báo giao dịch"
+                style={{ width: '100%', minWidth: 0, tableLayout: 'auto' }}
+              >    
                 <thead>
                   <tr>
                     {role === 'Officer' && <th scope="col" style={{ width: 36 }} aria-label="Chọn gộp" />}

@@ -15,6 +15,7 @@ import { CaseStatusBadge } from './caseShared';
 
 const PAGE_SIZE = 8;
 const POLL_INTERVAL_MS = 3000;
+const MAX_SILENT_POLL_ERRORS = 3;
 
 const MERGE_PATTERN_BADGES = {
   SameCustomer: {
@@ -54,18 +55,24 @@ export default function ManagerTasksPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [staleWarning, setStaleWarning] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   const [now, setNow] = useState(() => Date.now());
 
   const requestSeqRef = useRef(0);
   const inFlightRef = useRef(false);
+  const consecutivePollErrorsRef = useRef(0);
 
   const fetchTasks = useCallback(async ({ silent = false } = {}) => {
     if (silent && inFlightRef.current) return;
 
     const seq = ++requestSeqRef.current;
     inFlightRef.current = true;
-    if (!silent) setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      consecutivePollErrorsRef.current = 0;
+      setStaleWarning('');
+    }
 
     try {
       const [alertRes, caseRes] = await Promise.all([
@@ -90,6 +97,9 @@ export default function ManagerTasksPage() {
       ]);
 
       if (seq !== requestSeqRef.current) return;
+
+      consecutivePollErrorsRef.current = 0;
+      setStaleWarning('');
 
       const alertPayload = alertRes.data || {};
       const alertItems = Array.isArray(alertPayload.items) ? alertPayload.items : [];
@@ -126,8 +136,15 @@ export default function ManagerTasksPage() {
       setNow(Date.now());
       setError('');
     } catch (err) {
-      if (seq === requestSeqRef.current && !silent) {
-        setError(getErrorMessage(err));
+      if (seq === requestSeqRef.current) {
+        if (!silent) {
+          setError(getErrorMessage(err));
+        } else {
+          consecutivePollErrorsRef.current += 1;
+          if (consecutivePollErrorsRef.current >= MAX_SILENT_POLL_ERRORS) {
+            setStaleWarning('Mất kết nối cập nhật tự động, số liệu có thể đã cũ.');
+          }
+        }
       }
     } finally {
       inFlightRef.current = false;
@@ -138,7 +155,8 @@ export default function ManagerTasksPage() {
   }, [alertPage, casePage]);
 
   useEffect(() => {
-    fetchTasks({ silent: false });
+    const timer = setTimeout(() => { fetchTasks({ silent: false }); }, 0);
+    return () => clearTimeout(timer);
   }, [fetchTasks, reloadKey]);
 
   // Tự động tải ngầm mỗi 3 giây khi tab đang mở và không mở Drawer phân công
@@ -215,6 +233,23 @@ export default function ManagerTasksPage() {
 
       {error && (
         <p className="case-message error" role="alert">{error}</p>
+      )}
+      {staleWarning && !error && (
+        <p
+          className="case-message warn"
+          role="status"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+        >
+          <span>{staleWarning}</span>
+          <button
+            type="button"
+            className="sort-toggle"
+            style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+            onClick={() => fetchTasks({ silent: false })}
+          >
+            Cập nhật ngay
+          </button>
+        </p>
       )}
 
       {/* 2 thẻ tóm tắt đầu việc cần Manager xử lý */}

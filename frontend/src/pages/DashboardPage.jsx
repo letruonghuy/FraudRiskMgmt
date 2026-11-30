@@ -20,6 +20,7 @@ const PRESETS = [
 ];
 
 const POLL_INTERVAL_MS = 5000;
+const MAX_SILENT_POLL_ERRORS = 3;
 const MIN_RESOLVED_FOR_RATE = 10;
 const MIN_CASES_FOR_RATE = 5;
 
@@ -184,6 +185,7 @@ function DailyChart({ data }) {
                 {i % labelEvery === 0 && (
                   <text x={x + barW / 2} y={CHART_HEIGHT - 8} textAnchor="middle" className="daily-tick">{formatDay(b.start)}</text>
                 )}
+                
               </g>
             );
           })}
@@ -201,9 +203,11 @@ export default function DashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [staleWarning, setStaleWarning] = useState('');
 
   const requestSeqRef = useRef(0);
   const inFlightRef = useRef(false);
+  const consecutivePollErrorsRef = useRef(0);
 
   const rangeValid = Boolean(range.from && range.to && range.from <= range.to);
 
@@ -216,6 +220,8 @@ export default function DashboardPage() {
     if (!silent) {
       setLoading(true);
       setError('');
+      consecutivePollErrorsRef.current = 0;
+      setStaleWarning('');
     }
 
     try {
@@ -223,12 +229,21 @@ export default function DashboardPage() {
         params: { from: range.from, to: range.to },
       });
       if (seq === requestSeqRef.current) {
+        consecutivePollErrorsRef.current = 0;
+        setStaleWarning('');
         setData(response.data);
         setError('');
       }
     } catch (requestError) {
-      if (seq === requestSeqRef.current && !silent) {
-        setError(getErrorMessage(requestError));
+      if (seq === requestSeqRef.current) {
+        if (!silent) {
+          setError(getErrorMessage(requestError));
+        } else {
+          consecutivePollErrorsRef.current += 1;
+          if (consecutivePollErrorsRef.current >= MAX_SILENT_POLL_ERRORS) {
+            setStaleWarning('Mất kết nối cập nhật tự động, số liệu có thể đã cũ.');
+          }
+        }
       }
     } finally {
       inFlightRef.current = false;
@@ -239,7 +254,8 @@ export default function DashboardPage() {
   }, [range.from, range.to, rangeValid]);
 
   useEffect(() => {
-    fetchDashboard({ silent: false });
+    const timer = setTimeout(() => { fetchDashboard({ silent: false }); }, 0);
+    return () => clearTimeout(timer);
   }, [fetchDashboard]);
 
   // Tự động cập nhật ngầm mỗi 5 giây khi tab đang mở
@@ -337,6 +353,26 @@ export default function DashboardPage() {
 
       {!rangeValid && <p className="detail-action-error" role="alert">Khoảng thời gian không hợp lệ: ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
       {error && <p className="detail-action-error" role="alert">{error}</p>}
+
+      {!rangeValid && <p className="detail-action-error" role="alert">Khoảng thời gian không hợp lệ: ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
+            {error && <p className="detail-action-error" role="alert">{error}</p>}
+            {staleWarning && !error && (
+              <p
+                className="case-message warn"
+                role="status"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+              >
+                <span>{staleWarning}</span>
+                <button
+                  type="button"
+                  className="sort-toggle"
+                  style={{ minHeight: 30, padding: '4px 10px', fontSize: '0.8rem' }}
+                  onClick={() => fetchDashboard({ silent: false })}
+                >
+                  Cập nhật ngay
+                </button>
+              </p>
+            )}
 
       <div className="dash-tiles">
         <StatTile icon={<ArrowLeftRight size={20} />} label="Giao dịch" value={formatNumber(data.totalTransactions)} hint={`${daysBetween(range.from, range.to)} ngày đã chọn`} />

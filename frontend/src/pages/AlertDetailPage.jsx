@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, AlertTriangle, Check, CheckCircle2, CircleAlert, Clock3, FilePlus2, RefreshCw, ShieldCheck, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, AlertTriangle, Check, CheckCircle2, CircleAlert, Clock3, FilePlus2, RefreshCw, ShieldCheck, UserRound, X } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,7 +22,6 @@ const WORKFLOW_STEPS = [
 const STEP_INDEX = {
   New: 0, Assigned: 1, UnderReview: 2, Reopened: 2, AwaitingApproval: 3, Closed: 4, FalsePositive: 4,
 };
-
 
 function WorkflowStepper({ status }) {
   const current = STEP_INDEX[status] ?? 0;
@@ -128,16 +127,27 @@ export default function AlertDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [actionError, setActionError] = useState('');
-  const [actionSuccess, setActionSuccess] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Toast nổi tự tắt sau 4,5 giây + khóa chống bấm trùng
+  const [toast, setToast] = useState(null); // { id: number, type: 'error' | 'success', message: string }
+  const submitLockRef = useRef(false);
+
+  const showToast = useCallback((type, message) => {
+    setToast({ id: Date.now(), type, message });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 4500);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   // State cho xử lý trực tiếp trên Alert (Officer)
   const [resolution, setResolution] = useState('FalsePositive');
   const [closeNote, setCloseNote] = useState('');
 
-  // State gợi ý gộp vào Case đang mở (SameCustomer | SameDestination | MoneyTrail)
- // State gợi ý gộp vào Case đang mở
+  // State gợi ý gộp vào Case đang mở
   const [openCases, setOpenCases] = useState([]);
   const [targetCaseId, setTargetCaseId] = useState('');
   const [mergeReason, setMergeReason] = useState('');
@@ -162,20 +172,19 @@ export default function AlertDetailPage() {
     return () => { isActive = false; };
   }, [id, reloadKey]);
 
-  useEffect(() => {
-    const canCheckOpenCases = role === 'Officer' &&
-      alert &&
-      !alert.caseId &&
-      alert.assignedTo != null &&
-      user?.userId != null &&
-      String(alert.assignedTo) === String(user.userId) &&
-      !['Closed', 'FalsePositive', 'AwaitingApproval'].includes(alert.status);
+  const canCheckOpenCases = Boolean(
+    role === 'Officer' &&
+    alert &&
+    !alert.caseId &&
+    alert.assignedTo != null &&
+    user?.userId != null &&
+    String(alert.assignedTo) === String(user.userId) &&
+    !['Closed', 'FalsePositive', 'AwaitingApproval'].includes(alert.status)
+  );
+  const visibleOpenCases = canCheckOpenCases ? openCases : [];
 
-    if (!canCheckOpenCases) {
-      setOpenCases([]);
-      setTargetCaseId('');
-      return undefined;
-    }
+  useEffect(() => {
+    if (!canCheckOpenCases) return undefined;
 
     let isActive = true;
     axiosClient.get(`/Case/open-for-alert/${alert.alertId}`)
@@ -187,7 +196,7 @@ export default function AlertDetailPage() {
       .catch(() => { /* bỏ qua nếu không tải được gợi ý */ });
 
     return () => { isActive = false; };
-  }, [alert, role, user?.userId]);
+  }, [canCheckOpenCases, alert?.alertId]);
 
   const refreshAlert = useCallback(async () => {
     const response = await axiosClient.get(`/Alert/${id}`);
@@ -212,55 +221,57 @@ export default function AlertDetailPage() {
   const handleDirectResolve = async (event) => {
     event.preventDefault();
     const note = closeNote.trim();
-    if (!alert || busy || !note) return;
+    if (!alert || busy || submitLockRef.current || !note) return;
 
     const confirmText = effectiveResolution === 'FalsePositive'
       ? 'Đóng cảnh báo này với kết luận Báo động giả?'
       : 'Xác nhận giao dịch an toàn (mức rủi ro thấp/trung bình) và đóng cảnh báo này?';
     if (!window.confirm(confirmText)) return;
 
+    submitLockRef.current = true;
     setBusy('close');
-    setActionError('');
-    setActionSuccess('');
+    setToast(null);
     try {
       const response = await axiosClient.put(`/Alert/${alert.alertId}/close`, {
         resolution: effectiveResolution,
         note,
       });
       setCloseNote('');
-      setActionSuccess(extractResponseText(response, 'Đã cập nhật xử lý cảnh báo.'));
+      showToast('success', extractResponseText(response, 'Đã cập nhật xử lý cảnh báo.'));
       await refreshAlert();
     } catch (requestError) {
-      setActionError(getErrorMessage(requestError));
+      showToast('error', getErrorMessage(requestError));
     } finally {
+      submitLockRef.current = false;
       setBusy('');
     }
   };
 
   const handleCreateCase = async () => {
-    if (!alert || busy) return;
+    if (!alert || busy || submitLockRef.current) return;
 
+    submitLockRef.current = true;
     setBusy('case');
-    setActionError('');
-    setActionSuccess('');
+    setToast(null);
     try {
       const response = await axiosClient.post('/Case', { alertId: alert.alertId });
       const newCaseId = response.data?.caseId;
       navigate(newCaseId ? `/cases/${newCaseId}` : '/cases');
     } catch (requestError) {
-      setActionError(getErrorMessage(requestError));
+      showToast('error', getErrorMessage(requestError));
     } finally {
+      submitLockRef.current = false;
       setBusy('');
     }
   };
 
   const handleMergeIntoExistingCase = async () => {
     const trimmedReason = mergeReason.trim();
-    if (!alert || !targetCaseId || busy || trimmedReason.length < 5) return;
+    if (!alert || !targetCaseId || busy || submitLockRef.current || trimmedReason.length < 5) return;
 
+    submitLockRef.current = true;
     setBusy('merge');
-    setActionError('');
-    setActionSuccess('');
+    setToast(null);
     try {
       await axiosClient.post(`/Case/${targetCaseId}/alerts`, {
         alertId: alert.alertId,
@@ -268,8 +279,9 @@ export default function AlertDetailPage() {
       });
       navigate(`/cases/${targetCaseId}`);
     } catch (requestError) {
-      setActionError(getErrorMessage(requestError));
+      showToast('error', getErrorMessage(requestError));
     } finally {
+      submitLockRef.current = false;
       setBusy('');
     }
   };
@@ -303,6 +315,53 @@ export default function AlertDetailPage() {
 
   return (
     <div className="fade-in alert-detail-page">
+      {toast && (
+        <div
+          role={toast.type === 'error' ? 'alert' : 'status'}
+          aria-live="assertive"
+          style={{
+            position: 'fixed',
+            top: 20,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 2000,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            maxWidth: 'min(92vw, 520px)',
+            padding: '12px 16px',
+            borderRadius: 10,
+            backgroundColor: toast.type === 'error' ? '#7f1d1d' : '#065f46',
+            border: `1px solid ${toast.type === 'error' ? '#f87171' : '#34d399'}`,
+            color: '#ffffff',
+            fontSize: 13.5,
+            fontWeight: 500,
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
+          }}
+        >
+          {toast.type === 'error'
+            ? <CircleAlert size={18} style={{ flexShrink: 0, color: '#fca5a5' }} aria-hidden="true" />
+            : <CheckCircle2 size={18} style={{ flexShrink: 0, color: '#6ee7b7' }} aria-hidden="true" />}
+          <span style={{ lineHeight: 1.4 }}>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Đóng thông báo"
+            style={{
+              marginLeft: 6,
+              background: 'transparent',
+              border: 'none',
+              color: 'rgba(255,255,255,0.8)',
+              cursor: 'pointer',
+              padding: 2,
+              display: 'inline-flex',
+            }}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       <Link className="detail-back-link" to="/alerts">
         <ArrowLeft size={16} aria-hidden="true" /> Danh sách cảnh báo
       </Link>
@@ -457,9 +516,6 @@ export default function AlertDetailPage() {
 
             <AlertAssignmentPanel alert={alert} role={role} onChanged={refreshAlert} />
 
-            {actionError && <p className="detail-action-error" role="alert">{actionError}</p>}
-            {actionSuccess && <p className="case-message success" role="status">{actionSuccess}</p>}
-
             {canOfficerAct && (
               <>
                 <div className="assign-panel">
@@ -515,7 +571,7 @@ export default function AlertDetailPage() {
                 </div>
 
                 <div className="detail-action-area">
-                  {openCases.length > 0 && (
+                  {visibleOpenCases.length > 0 && (
                     <div className="assign-panel" style={{ marginBottom: 10 }}>
                       <p className="assign-title">Có hồ sơ điều tra liên quan đang mở</p>
                       <p className="assign-hint">
@@ -530,7 +586,7 @@ export default function AlertDetailPage() {
                           onChange={(e) => setTargetCaseId(e.target.value)}
                           disabled={Boolean(busy)}
                         >
-                          {openCases.map((c) => (
+                          {visibleOpenCases.map((c) => (
                             <option key={c.caseId} value={c.caseId}>
                               Hồ sơ #{c.caseId} · {c.matchReason || c.status} ({c.alertCount} cảnh báo)
                             </option>

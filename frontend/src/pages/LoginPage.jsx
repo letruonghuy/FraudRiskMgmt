@@ -10,7 +10,7 @@ import { getHomePath, getSafeRedirect } from '../contexts/authUtils';
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, isAuthenticated, role } = useAuth();
+  const { login, isAuthenticated, role, mustChangePassword } = useAuth();
 
   // Trang người dùng định vào trước khi bị chuyển sang đăng nhập (từ PrivateRoute hoặc từ interceptor 401)
   const params = new URLSearchParams(location.search);
@@ -18,20 +18,28 @@ export default function LoginPage() {
   const redirectTo = getSafeRedirect(
     fromState ? `${fromState.pathname}${fromState.search || ''}` : params.get('from')
   );
-  const sessionExpired = params.get('reason') === 'expired';
+  const reason = params.get('reason');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(sessionExpired ? 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.' : '');
+  const [error, setError] = useState(
+    reason === 'expired' ? 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'
+    : reason === 'locked' ? 'Tài khoản đã bị khóa hoặc thay đổi quyền. Vui lòng đăng nhập lại hoặc liên hệ quản trị viên.'
+    : ''
+  );
   const [loading, setLoading] = useState(false);
   const [focusedField, setFocusedField] = useState(null);
 
   useEffect(() => {
     if (isAuthenticated) {
+      if (mustChangePassword) {
+        navigate('/change-password', { replace: true });
+        return;
+      }
       navigate(redirectTo || getHomePath(role), { replace: true });
     }
-  }, [isAuthenticated, navigate, redirectTo, role]);
+  }, [isAuthenticated, mustChangePassword, navigate, redirectTo, role]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -42,15 +50,15 @@ export default function LoginPage() {
     try {
       const res = await axiosClient.post('/Auth/login', { email: email.trim(), password });
       const payload = res.data.data || res.data;
-      const { token, role: userRole, fullName, userId } = payload;
+      const { token, role: userRole, fullName, userId, mustChangePassword: mustChange } = payload;
 
       if (!token) {
         setError('Máy chủ không trả về phiên đăng nhập hợp lệ.');
         return;
       }
 
-      // Việc chuyển trang do useEffect ở trên đảm nhiệm (một nơi duy nhất, có tôn trọng trang cũ)
-      login({ token, role: userRole, fullName, userId });
+      login({ token, role: userRole, fullName, userId, mustChangePassword: mustChange });
+
     } catch (err) {
       if (!err.response) {
         setError('Không kết nối được máy chủ. Vui lòng kiểm tra mạng hoặc thử lại sau.');
@@ -73,6 +81,8 @@ export default function LoginPage() {
     border: `1.5px solid ${focusedField === field ? '#3b82f6' : '#1f2d47'}`,
     borderRadius: '12px',
     color: '#f1f5f9',
+    caretColor: '#f1f5f9',
+    colorScheme: 'dark',
     fontSize: '16px',
     outline: 'none',
     boxSizing: 'border-box',
@@ -84,15 +94,23 @@ export default function LoginPage() {
   return (
     <>
       <style>{`
-        .login-page { min-height: 100dvh; color: var(--text); font-family: inherit; }
+        .login-page { min-height: 100dvh; color: var(--text); font-family: inherit; color-scheme: dark; }
         .login-page input::placeholder { color: #94a3b8; }
         .login-page input::-ms-reveal,
         .login-page input::-ms-clear { display: none; }
         .login-page input:-webkit-autofill,
         .login-page input:-webkit-autofill:hover,
-        .login-page input:-webkit-autofill:focus {
-          -webkit-box-shadow: 0 0 0 30px #111827 inset !important;
+        .login-page input:-webkit-autofill:focus,
+        .login-page input:-webkit-autofill:active,
+        .login-page input:autofill,
+        .login-page input:autofill:hover,
+        .login-page input:autofill:focus,
+        .login-page input:autofill:active {
+          -webkit-box-shadow: 0 0 0 1000px #111827 inset !important;
+          box-shadow: 0 0 0 1000px #111827 inset !important;
           -webkit-text-fill-color: #f1f5f9 !important;
+          color: #f1f5f9 !important;
+          caret-color: #f1f5f9 !important;
           transition: background-color 9999s ease-in-out 0s;
         }
         .login-btn:hover:not(:disabled) { background-color: #1d4ed8 !important; }
@@ -330,6 +348,7 @@ export default function LoginPage() {
                       id="login-email"
                       type="email"
                       autoComplete="email"
+                      spellCheck={false}
                       value={email}
                       onChange={e => { setEmail(e.target.value); setError(''); }}
                       onFocus={() => setFocusedField('email')}

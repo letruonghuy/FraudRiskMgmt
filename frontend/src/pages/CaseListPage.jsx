@@ -12,23 +12,38 @@ const POLL_INTERVAL_MS = 3000;
 const MERGE_PATTERN_BADGES = {
   SameCustomer: {
     label: 'Cùng khách hàng',
-    color: '#38bdf8',
-    bg: 'rgba(56, 189, 248, 0.12)',
-    border: 'rgba(56, 189, 248, 0.3)',
+    color: '#fb923c',
+    bg: 'rgba(251, 146, 60, 0.13)',
+    border: 'rgba(251, 146, 60, 0.35)',
   },
   SameDestination: {
     label: 'Money Mule (Chung TK nhận)',
-    color: '#f59e0b',
-    bg: 'rgba(245, 158, 11, 0.12)',
-    border: 'rgba(245, 158, 11, 0.3)',
+    color: '#facc15',
+    bg: 'rgba(250, 204, 21, 0.12)',
+    border: 'rgba(250, 204, 21, 0.32)',
   },
   MoneyTrail: {
     label: 'Layering (Chuỗi dòng tiền)',
-    color: '#a855f7',
-    bg: 'rgba(168, 85, 247, 0.12)',
-    border: 'rgba(168, 85, 247, 0.3)',
+    color: '#f43f5e',
+    bg: 'rgba(244, 63, 94, 0.13)',
+    border: 'rgba(244, 63, 94, 0.35)',
   },
 };
+
+function renderDateTime(value) {
+  const formatted = formatDate(value);
+  if (!formatted || formatted === '—') return null;
+  const [timePart, datePart] = formatted.split(' ');
+  if (!datePart) {
+    return <span className="cell-time">{formatted}</span>;
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, lineHeight: 1.3 }}>
+      <span style={{ color: 'var(--text)', fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap' }}>{datePart}</span>
+      <span style={{ color: 'var(--text-soft)', fontSize: 12, whiteSpace: 'nowrap' }}>{timePart}</span>
+    </div>
+  );
+}
 
 export default function CaseListPage() {
   const navigate = useNavigate();
@@ -96,7 +111,8 @@ export default function CaseListPage() {
   }, [page, statusFilter]);
 
   useEffect(() => {
-    fetchCases({ silent: false });
+    const timer = setTimeout(() => { fetchCases({ silent: false }); }, 0);
+    return () => clearTimeout(timer);
   }, [fetchCases, reloadKey]);
 
   // Tự động tải ngầm định kỳ mỗi 3 giây
@@ -213,17 +229,17 @@ export default function CaseListPage() {
         ) : (
           <>
             <div className="alert-table-scroll" role="region" aria-label="Bảng danh sách hồ sơ điều tra" tabIndex={0}>
-            <table className="data-table" aria-label="Danh sách hồ sơ điều tra">
+            <table className="data-table" style={{ width: '100%' }} aria-label="Danh sách hồ sơ điều tra">
               <thead>
                 <tr>
-                  <th>Mã hồ sơ</th>
-                  <th>Khách hàng</th>
-                  <th>Cảnh báo liên quan</th>
-                  <th>Loại hồ sơ</th>
-                  <th>Người mở</th>
-                  <th>Trạng thái</th>
-                  <th>Ngày mở</th>
-                  <th>Ngày đóng</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Mã hồ sơ</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Khách hàng</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Cảnh báo liên quan</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Loại hồ sơ</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Người mở</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Trạng thái</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Ngày mở</th>
+                  <th scope="col" style={{ padding: '12px 7px' }}>Ngày đóng</th>
                 </tr>
               </thead>
               <tbody>
@@ -233,13 +249,13 @@ export default function CaseListPage() {
 
                   return (
                     <tr key={item.caseId} className="clickable-row" onClick={(event) => handleRowClick(event, item.caseId)}>
-                      <td>
+                      <td style={{ padding: '12px 7px', whiteSpace: 'nowrap' }}>
                         <Link className="cell-id alert-detail-link" to={`/cases/${item.caseId}`} aria-label={`Xem hồ sơ điều tra ${item.caseId}`}>#{item.caseId}</Link>
                       </td>
-                      <td>
-                        <span className="cell-name">{item.customerName || '—'}</span>
+                      <td style={{ padding: '12px 7px' }}>
+                        <span className="cell-name">{item.customerName || 'Không rõ'}</span>
                       </td>
-                      <td>
+                      <td style={{ padding: '12px 7px' }}>
                         {item.alertIds && item.alertIds.length > 0 ? (
                           <span className="cell-name">
                             {item.alertIds.map((alertId, index) => (
@@ -253,17 +269,17 @@ export default function CaseListPage() {
                           <span className="cell-time">Không có</span>
                         )}
                       </td>
-                      <td>
+                      <td style={{ padding: '12px 7px' }}>
                         {isMerged ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-start' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                             <span
                               style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: 5,
-                                padding: '2px 8px',
+                                padding: '3px 9px',
                                 borderRadius: 999,
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: 600,
                                 color: patternCfg.color,
                                 backgroundColor: patternCfg.bg,
@@ -275,7 +291,7 @@ export default function CaseListPage() {
                               {patternCfg.label}
                             </span>
                             {item.correlationKey && (
-                              <span style={{ fontSize: 11.5, color: '#94a3b8', fontFamily: 'monospace' }}>
+                              <span style={{ fontSize: 12, color: '#94a3b8', fontFamily: 'monospace' }}>
                                 {item.correlationKey}
                               </span>
                             )}
@@ -284,17 +300,17 @@ export default function CaseListPage() {
                           <span className="cell-time">Đơn lẻ</span>
                         )}
                       </td>
-                      <td>
-                        <span className="cell-name">{item.openByName || '—'}</span>
+                      <td style={{ padding: '12px 7px', whiteSpace: 'nowrap' }}>
+                        <span className="cell-name">{item.openByName || 'Không rõ'}</span>
                       </td>
-                      <td>
+                      <td style={{ padding: '12px 7px', whiteSpace: 'nowrap' }}>
                         <StatusBadge status={item.status} />
                       </td>
-                      <td>
-                        <span className="cell-time">{formatDate(item.createdAt)}</span>
+                      <td style={{ padding: '12px 7px', whiteSpace: 'nowrap' }}>
+                        {renderDateTime(item.createdAt) || <span className="cell-time">Không rõ</span>}
                       </td>
-                      <td>
-                        <span className="cell-time">{item.closedAt ? formatDate(item.closedAt) : '—'}</span>
+                      <td style={{ padding: '12px 7px', whiteSpace: 'nowrap' }}>
+                        {item.closedAt ? renderDateTime(item.closedAt) : <span className="cell-time">Chưa đóng</span>}
                       </td>
                     </tr>
                   );

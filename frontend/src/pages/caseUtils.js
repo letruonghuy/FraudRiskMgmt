@@ -37,3 +37,28 @@ export const CASE_STATUS_HINT = {
   Approved: 'Hồ sơ đã hoàn tất. Các đề xuất được duyệt có hiệu lực, đề xuất bị từ chối (nếu có) không được thực hiện. Các cảnh báo liên quan đã được xử lý xong.',
   Rework: 'Manager đã từ chối một đề xuất. Điều tra viên điều tra lại, có thể bổ sung đề xuất thay thế rồi gửi duyệt lại; các đề xuất còn chờ quyết định được giữ nguyên.',
 };
+
+// Thêm vào frontend/src/pages/caseUtils.js
+export const MERGE_PATTERN_STYLES = {
+  SameCustomer: {
+    shortLabel: 'Cùng khách hàng',
+    detailLabel: 'Gộp theo cùng khách hàng',
+    color: '#fb923c',
+    bg: 'rgba(251, 146, 60, 0.13)',
+    border: 'rgba(251, 146, 60, 0.35)',
+  },
+  SameDestination: {
+    shortLabel: 'Money Mule (Chung TK nhận)',
+    detailLabel: 'Gộp theo tài khoản nhận chung (Money Mule)',
+    color: '#facc15',
+    bg: 'rgba(250, 204, 21, 0.12)',
+    border: 'rgba(250, 204, 21, 0.32)',
+  },
+  MoneyTrail: {
+    shortLabel: 'Layering (Chuỗi dòng tiền)',
+    detailLabel: 'Gộp theo chuỗi dòng tiền (Layering)',
+    color: '#f43f5e',
+    bg: 'rgba(244, 63, 94, 0.13)',
+    border: 'rgba(244, 63, 94, 0.35)',
+  },
+};

@@ -13,21 +13,21 @@ const MAX_REASON_LENGTH = 500;
 const MERGE_PATTERN_CONFIG = {
   SameCustomer: {
     label: 'Gộp theo cùng khách hàng',
-    color: '#38bdf8',
-    bg: 'rgba(56, 189, 248, 0.12)',
-    border: 'rgba(56, 189, 248, 0.3)',
+    color: '#fb923c',
+    bg: 'rgba(251, 146, 60, 0.13)',
+    border: 'rgba(251, 146, 60, 0.35)',
   },
   SameDestination: {
     label: 'Gộp theo tài khoản nhận chung (Money Mule)',
-    color: '#f59e0b',
-    bg: 'rgba(245, 158, 11, 0.12)',
-    border: 'rgba(245, 158, 11, 0.3)',
+    color: '#facc15',
+    bg: 'rgba(250, 204, 21, 0.12)',
+    border: 'rgba(250, 204, 21, 0.32)',
   },
   MoneyTrail: {
     label: 'Gộp theo chuỗi dòng tiền (Layering)',
-    color: '#a855f7',
-    bg: 'rgba(168, 85, 247, 0.12)',
-    border: 'rgba(168, 85, 247, 0.3)',
+    color: '#f43f5e',
+    bg: 'rgba(244, 63, 94, 0.13)',
+    border: 'rgba(244, 63, 94, 0.35)',
   },
 };
 
@@ -72,7 +72,16 @@ function CaseDetailContent({ id }) {
   const [proposalReason, setProposalReason] = useState('');
 
   // State gộp thêm alert vào Case
+  // State gộp thêm alert vào Case
   const [candidateAlerts, setCandidateAlerts] = useState([]);
+  const canAttach = Boolean(
+    role === 'Officer' &&
+    caseData &&
+    user?.userId != null &&
+    String(caseData.openedBy) === String(user.userId) &&
+    ['Open', 'Investigating', 'Rework'].includes(caseData.status)
+  );
+  const visibleCandidateAlerts = canAttach ? candidateAlerts : [];
   const [selectedAlertToAdd, setSelectedAlertToAdd] = useState('');
   const [addAlertReason, setAddAlertReason] = useState('');
 
@@ -99,16 +108,7 @@ function CaseDetailContent({ id }) {
   }, [id, reloadKey]);
 
   useEffect(() => {
-    const canAttach = role === 'Officer' &&
-      caseData &&
-      user?.userId != null &&
-      String(caseData.openedBy) === String(user.userId) &&
-      ['Open', 'Investigating', 'Rework'].includes(caseData.status);
-
-    if (!canAttach) {
-      setCandidateAlerts([]);
-      return undefined;
-    }
+    if (!canAttach) return undefined;
 
     let isActive = true;
     axiosClient.get(`/Case/${id}/candidate-alerts`)
@@ -118,7 +118,7 @@ function CaseDetailContent({ id }) {
       .catch(() => { /* danh sách phụ, bỏ qua nếu lỗi */ });
 
     return () => { isActive = false; };
-  }, [id, role, user?.userId, caseData]);
+  }, [id, canAttach, reloadKey]);
 
   const handleRetry = () => {
     setLoading(true);
@@ -298,7 +298,6 @@ function CaseDetailContent({ id }) {
           <p className="page-subtitle">
             Chủ thể chính: {caseData.customerName}
             {caseData.distinctCustomerCount > 1 && ` · Mạng lưới liên quan: ${caseData.distinctCustomerCount} khách hàng`}
-            {' '}· mở bởi {caseData.openByName}
           </p>
           {alerts.length > 1 && (
             <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
@@ -524,10 +523,10 @@ function CaseDetailContent({ id }) {
               </div>
             )}
 
-            {canManageAlerts && candidateAlerts.length > 0 && (
+            {canManageAlerts && visibleCandidateAlerts.length > 0 && (
               <form className="case-form" onSubmit={handleAddAlertToCase} style={{ marginTop: 14 }}>
                 <label htmlFor="merge-candidate-alert">
-                  Gộp thêm cảnh báo liên quan ({candidateAlerts.length} khả dụng)
+                  Gộp thêm cảnh báo liên quan ({visibleCandidateAlerts.length} khả dụng)
                 </label>
                 <select
                   id="merge-candidate-alert"
@@ -538,7 +537,7 @@ function CaseDetailContent({ id }) {
                   disabled={Boolean(busy)}
                 >
                   <option value="">— Chọn cảnh báo để gộp —</option>
-                  {candidateAlerts.map((item) => (
+                  {visibleCandidateAlerts.map((item) => (
                     <option key={item.alertId} value={item.alertId}>
                       #{item.alertId} · {item.customerName} · {Number(item.amount || 0).toLocaleString('vi-VN')} ₫ · {item.matchReason}
                     </option>

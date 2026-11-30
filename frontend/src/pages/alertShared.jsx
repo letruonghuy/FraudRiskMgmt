@@ -45,7 +45,7 @@ export const getErrorMessage = (error) => {
 
   // Lỗi validation của ASP.NET: { errors: { Field: ['thông báo', ...] } }
   const firstValidationError = response?.errors ? Object.values(response.errors).flat()[0] : null;
-  const serverMessage = response?.message || firstValidationError || response?.detail || response?.title;
+  const serverMessage = firstValidationError || response?.message || response?.detail || response?.title;
   if (serverMessage) return serverMessage;
 
   // Forbid() của controller trả 403 không kèm nội dung
