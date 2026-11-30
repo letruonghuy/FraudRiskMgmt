@@ -1,6 +1,6 @@
 // Hàm dùng chung cho phần đăng nhập / phân quyền (không phải component nên tách khỏi AuthContext)
 
-export const AUTH_KEYS = ['token', 'role', 'fullName', 'userId'];
+export const AUTH_KEYS = ['token', 'role', 'fullName', 'userId' , 'mustChangePassword'];
 
 // Trang chủ theo vai trò
 // export const getHomePath = (role) => (role === 'Manager' ? '/dashboard' : '/alerts');

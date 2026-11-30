@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import LoginPage from './pages/LoginPage';
+import ChangePasswordPage from './pages/ChangePasswordPage';
 import AlertListPage from './pages/AlertListPage';
 import AlertDetailPage from './pages/AlertDetailPage';
 import CaseListPage from './pages/CaseListPage';
@@ -16,20 +17,40 @@ import AdminRiskConfigPage from './pages/AdminRiskConfigPage';
 import AdminAuditLogsPage from './pages/AdminAuditLogsPage';
 
 const ALL_ROLES = ['Officer', 'Manager'];
+const EVERY_ROLE = ['Officer', 'Manager', 'Admin'];
 
-// Trang yêu cầu đăng nhập + đúng vai trò, hiển thị trong layout chính
+// Trang yêu cầu đăng nhập + đã hoàn tất đổi mật khẩu tạm + đúng vai trò
 function Protected({ roles = ALL_ROLES, children }) {
+  const { mustChangePassword } = useAuth();
+
   return (
     <PrivateRoute allowedRoles={roles}>
-      <MainLayout>{children}</MainLayout>
+      {mustChangePassword ? (
+        <Navigate to="/change-password" replace />
+      ) : (
+        <MainLayout>{children}</MainLayout>
+      )}
     </PrivateRoute>
   );
 }
 
-// "/" → trang chủ theo vai trò nếu đã đăng nhập, ngược lại về đăng nhập
+// Trang đổi mật khẩu bắt buộc: chỉ cho vào khi mustChangePassword === true
+function ChangePasswordRoute({ children }) {
+  const { mustChangePassword, role } = useAuth();
+
+  return (
+    <PrivateRoute allowedRoles={EVERY_ROLE}>
+      {mustChangePassword ? children : <Navigate to={getHomePath(role)} replace />}
+    </PrivateRoute>
+  );
+}
+
+// "/" → ép đổi mật khẩu nếu đang dùng MK tạm, ngược lại về trang chủ theo vai trò
 function HomeRedirect() {
-  const { isAuthenticated, role } = useAuth();
-  return <Navigate to={isAuthenticated ? getHomePath(role) : '/login'} replace />;
+  const { isAuthenticated, role, mustChangePassword } = useAuth();
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (mustChangePassword) return <Navigate to="/change-password" replace />;
+  return <Navigate to={getHomePath(role)} replace />;
 }
 
 export default function App() {
@@ -38,6 +59,10 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/change-password"
+            element={<ChangePasswordRoute><ChangePasswordPage /></ChangePasswordRoute>}
+          />
 
           <Route path="/alerts/:id" element={<Protected><AlertDetailPage /></Protected>} />
           <Route path="/alerts" element={<Protected><AlertListPage /></Protected>} />

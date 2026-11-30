@@ -296,6 +296,7 @@ img {
   border: 1px solid var(--border);
   border-radius: 12px;
   box-shadow: var(--shadow);
+  padding: 16px 20px;
   overflow: hidden;
 }
 
@@ -319,6 +320,7 @@ img {
 
 .page-subtitle {
   margin: 0;
+  max-width: var(--measure);
   font-size: 0.85rem;
   color: var(--text-soft);
 }
@@ -522,7 +524,7 @@ img {
   gap: 5px;
   padding: 4px 11px;
   border-radius: 20px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 600;
   border: 1px solid;
   white-space: nowrap;
@@ -586,6 +588,7 @@ img {
 .data-table tbody tr:last-child td {
   border-bottom: none;
 }
+
 
 /* Dòng bảng bấm được */
 .data-table tr.clickable-row {
@@ -708,7 +711,7 @@ img {
 
 .page-card > .pagination {
   margin-top: 0;
-  padding: 14px 20px;
+  padding: 14px 0 0;
   border-top: 1px solid var(--border);
 }
 
@@ -2319,4 +2322,116 @@ img {
 .page-btn:focus-visible {
   outline: 2px solid #60a5fa;
   outline-offset: 2px;
+}
+
+
+.admin-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(2, 6, 23, 0.75);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.admin-modal-card {
+  width: 100%;
+  background: var(--panel, #0f172a);
+  border: 1px solid var(--border, #1e293b);
+  border-radius: 14px;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+  color: var(--text, #f1f5f9);
+  outline: none;
+}
+
+.admin-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border, #1e293b);
+}
+
+.admin-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text, #f1f5f9);
+}
+
+.admin-modal-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.admin-modal-close {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text-muted, #94a3b8);
+  padding: 4px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-modal-close:hover {
+  color: var(--text, #f1f5f9);
+  background: var(--panel-alt, #1e293b);
+}
+
+.admin-modal-body {
+  padding: 18px 20px;
+}
+
+.admin-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--border, #1e293b);
+}
+
+.alert-compact-table th,
+.alert-compact-table td {
+  padding-left: 8px;
+  padding-right: 8px;
+  font-size: 13px;
+}
+
+.alert-compact-table th:first-child,
+.alert-compact-table td:first-child {
+  padding-left: 12px;
+}
+
+.alert-compact-table th:last-child,
+.alert-compact-table td:last-child {
+  padding-right: 12px;
+}
+
+.alert-compact-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.alert-compact-table th,
+.alert-compact-table td {
+  padding: 10px 6px;
+  font-size: 13px;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* Giữ nguyên trên 1 dòng cho mã, số tiền và các badge trạng thái */
+.alert-compact-table td:nth-child(2),
+.alert-compact-table td:nth-child(4),
+.alert-compact-table td:nth-child(6),
+.alert-compact-table td:nth-child(7) {
+  white-space: nowrap;
 }

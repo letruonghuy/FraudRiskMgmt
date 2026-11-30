@@ -1,80 +1,3 @@
-// /* eslint-disable react-refresh/only-export-components */
-// import { createContext, useContext, useMemo, useState } from 'react';
-
-// const AuthContext = createContext(null);
-
-// const readStoredUser = () => {
-//   try {
-//     const token = localStorage.getItem('token');
-//     const role = localStorage.getItem('role');
-//     const fullName = localStorage.getItem('fullName');
-//     const userId = localStorage.getItem('userId');
-
-//     if (!token) return null;
-
-//     return {
-//       token,
-//       role,
-//       fullName,
-//       userId,
-//     };
-//   } catch {
-//     return null;
-//   }
-// };
-
-// export function AuthProvider({ children }) {
-//   const [user, setUser] = useState(readStoredUser);
-
-//   const login = (userData) => {
-//     const normalizedUser = {
-//       token: userData?.token || '',
-//       role: userData?.role || '',
-//       fullName: userData?.fullName || userData?.name || 'User',
-//       userId: userData?.userId || userData?.id || null,
-//     };
-
-//     if (normalizedUser.token) {
-//       localStorage.setItem('token', normalizedUser.token);
-//       localStorage.setItem('role', normalizedUser.role);
-//       localStorage.setItem('fullName', normalizedUser.fullName);
-//       localStorage.setItem('userId', String(normalizedUser.userId ?? ''));
-//     }
-
-//     setUser(normalizedUser);
-//     return normalizedUser;
-//   };
-
-//   const logout = () => {
-//     localStorage.clear();
-//     setUser(null);
-//   };
-
-//   const value = useMemo(
-//     () => ({
-//       user,
-//       token: user?.token || null,
-//       role: user?.role || null,
-//       isAuthenticated: Boolean(user?.token),
-//       login,
-//       logout,
-//     }),
-//     [user]
-//   );
-
-//   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-// }
-
-// export function useAuth() {
-//   const context = useContext(AuthContext);
-
-//   if (!context) {
-//     throw new Error('useAuth must be used within AuthProvider');
-//   }
-
-//   return context;
-// }
-
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { clearStoredAuth, isTokenExpired } from './authUtils';
@@ -87,9 +10,9 @@ const readStoredUser = () => {
 
     if (!token) return null;
 
-    // Token đã hết hạn thì bỏ luôn, tránh hiện giao diện "đã đăng nhập" rồi mới bị 401
     if (isTokenExpired(token)) {
       clearStoredAuth();
+      //localStorage.removeItem('mustChangePassword');
       return null;
     }
 
@@ -98,6 +21,7 @@ const readStoredUser = () => {
       role: localStorage.getItem('role'),
       fullName: localStorage.getItem('fullName'),
       userId: localStorage.getItem('userId'),
+      mustChangePassword: localStorage.getItem('mustChangePassword') === 'true',
     };
   } catch {
     return null;
@@ -107,10 +31,9 @@ const readStoredUser = () => {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readStoredUser);
 
-  // Đăng xuất / đăng nhập ở tab khác thì tab này cập nhật theo
   useEffect(() => {
     const handleStorage = (event) => {
-      if (event.key === null || event.key === 'token') {
+      if (event.key === null || event.key === 'token' || event.key === 'mustChangePassword') {
         setUser(readStoredUser());
       }
     };
@@ -125,6 +48,7 @@ export function AuthProvider({ children }) {
       role: userData?.role || '',
       fullName: userData?.fullName || userData?.name || 'User',
       userId: userData?.userId || userData?.id || null,
+      mustChangePassword: Boolean(userData?.mustChangePassword),
     };
 
     if (normalizedUser.token) {
@@ -132,13 +56,31 @@ export function AuthProvider({ children }) {
       localStorage.setItem('role', normalizedUser.role);
       localStorage.setItem('fullName', normalizedUser.fullName);
       localStorage.setItem('userId', String(normalizedUser.userId ?? ''));
+      localStorage.setItem('mustChangePassword', String(normalizedUser.mustChangePassword));
     }
 
     setUser(normalizedUser);
     return normalizedUser;
   }, []);
 
+  const completePasswordChange = useCallback((newToken) => {
+    localStorage.setItem('mustChangePassword', 'false');
+    if (newToken) {
+      localStorage.setItem('token', newToken);
+    }
+    setUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            token: newToken || prev.token,
+            mustChangePassword: false,
+          }
+        : null
+    );
+  }, []);
+
   const logout = useCallback(() => {
+    //localStorage.removeItem('mustChangePassword');
     clearStoredAuth();
     setUser(null);
   }, []);
@@ -149,10 +91,12 @@ export function AuthProvider({ children }) {
       token: user?.token || null,
       role: user?.role || null,
       isAuthenticated: Boolean(user?.token),
+      mustChangePassword: Boolean(user?.mustChangePassword),
       login,
+      completePasswordChange,
       logout,
     }),
-    [user, login, logout]
+    [user, login, completePasswordChange, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
