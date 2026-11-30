@@ -33,6 +33,7 @@ namespace FraudRiskMgmt.API.Services
                 new Claim(ClaimTypes.Email, user.Email),
                 new Claim(ClaimTypes.Role, user.Role.ToString()),
                 new Claim(ClaimTypes.Name, user.FullName),
+                new Claim("sstamp", user.SecurityStamp),
             };
 
             var token = new JwtSecurityToken(

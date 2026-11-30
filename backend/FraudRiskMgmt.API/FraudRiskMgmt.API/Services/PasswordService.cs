@@ -11,22 +11,6 @@ namespace FraudRiskMgmt.API.Services
         {
              _passwordHasher = new PasswordHasher<User>();
         }
-
-        //public (bool isValid, string message) ValidatePassword(string password)
-        //{
-        //    if (password.Length < 8)
-        //        return (false, "Password phải ≥ 8 ký tự");
-
-        //    if (!password.Any(c => char.IsUpper(c)))
-        //        return (false, "Password phải có chữ hoa");
-
-        //    if (!password.Any(c => char.IsDigit(c)))
-        //        return (false, "Password phải có số");
-
-        //    return (true, "OK");
-        //}
-
-
         public string HashPassword(User user, string password)
         {
             return _passwordHasher.HashPassword(user, password);

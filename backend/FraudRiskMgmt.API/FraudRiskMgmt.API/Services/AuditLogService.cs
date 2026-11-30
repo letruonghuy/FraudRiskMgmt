@@ -12,7 +12,7 @@ namespace FraudRiskMgmt.API.Services
         }
 
         public async Task LogAsync(
-            int userId,
+            int? userId,
             string action,
             string entityType,
             int entityId,

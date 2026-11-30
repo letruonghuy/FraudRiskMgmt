@@ -1,6 +1,7 @@
 ﻿using FraudRiskMgmt.API.Data;
 using FraudRiskMgmt.API.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace FraudRiskMgmt.API.Services
@@ -14,49 +15,56 @@ namespace FraudRiskMgmt.API.Services
 
     public class RiskPolicy
     {
+        public const string CacheKey = "RiskPolicy:ActiveOptions";
+
         private readonly AppDbContext _db;
+        private readonly IMemoryCache _cache;
         private readonly RiskPolicyOptions _fallback;
 
-        public RiskPolicy(AppDbContext db, IOptions<RiskPolicyOptions> options)
+        public RiskPolicy(AppDbContext db, IMemoryCache cache, IOptions<RiskPolicyOptions> options)
         {
             _db = db;
+            _cache = cache;
             _fallback = options.Value;
         }
 
         public RiskPolicyOptions GetCurrentOptions()
         {
+            if (_cache.TryGetValue(CacheKey, out RiskPolicyOptions? cached) && cached != null)
+                return cached;
+
             var cfg = _db.RiskPolicyConfigs
                 .AsNoTracking()
                 .OrderBy(c => c.RiskPolicyConfigId)
                 .FirstOrDefault();
 
-            if (cfg == null) return _fallback;
+            var resolved = cfg == null
+                ? new RiskPolicyOptions
+                {
+                    AlertThreshold = _fallback.AlertThreshold,
+                    HighConfidenceScore = _fallback.HighConfidenceScore,
+                    LargeAmount = _fallback.LargeAmount
+                }
+                : new RiskPolicyOptions
+                {
+                    AlertThreshold = cfg.AlertThreshold,
+                    HighConfidenceScore = cfg.HighConfidenceScore,
+                    LargeAmount = cfg.LargeAmount
+                };
 
-            return new RiskPolicyOptions
-            {
-                AlertThreshold = cfg.AlertThreshold,
-                HighConfidenceScore = cfg.HighConfidenceScore,
-                LargeAmount = cfg.LargeAmount
-            };
+            _cache.Set(CacheKey, resolved, TimeSpan.FromMinutes(10));
+            return resolved;
         }
 
-        public bool ShouldAlert(double score)
-        {
-            var o = GetCurrentOptions();
-            return score >= o.AlertThreshold;
-        }
+        public void InvalidateCache() => _cache.Remove(CacheKey);
+
+        public bool ShouldAlert(double score) => score >= GetCurrentOptions().AlertThreshold;
 
         public string Classify(double score, double amount)
-        {
-            var o = GetCurrentOptions();
-            return ClassifyWithOptions(score, amount, o);
-        }
+            => ClassifyWithOptions(score, amount, GetCurrentOptions());
 
         public string ClassifyManualReview(double amount)
-        {
-            var o = GetCurrentOptions();
-            return amount >= o.LargeAmount ? RiskLevels.High : RiskLevels.Medium;
-        }
+            => amount >= GetCurrentOptions().LargeAmount ? RiskLevels.High : RiskLevels.Medium;
 
         public static string ClassifyWithOptions(double score, double amount, RiskPolicyOptions o)
         {
