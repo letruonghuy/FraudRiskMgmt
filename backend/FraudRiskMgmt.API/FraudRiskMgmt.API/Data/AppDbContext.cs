@@ -23,6 +23,13 @@ namespace FraudRiskMgmt.API.Data
         {
             base.OnModelCreating(modelBuilder);
 
+            modelBuilder.Entity<AuditLog>(entity =>
+            {
+                entity.HasIndex(a => a.CreatedAt);
+                entity.HasIndex(a => a.UserId);
+                entity.HasIndex(a => new { a.EntityType, a.EntityId });
+            });
+
             modelBuilder.Entity<User>()
                 .HasIndex(u => u.Email)
                 .IsUnique();
@@ -35,9 +42,20 @@ namespace FraudRiskMgmt.API.Data
                 .Property(alert => alert.RowVersion)
                 .IsRowVersion();
 
-            modelBuilder.Entity<Cases>()
-                .Property(c => c.RowVersion)
-                .IsRowVersion();
+            modelBuilder.Entity<Cases>(entity =>
+            {
+                entity.Property(c => c.RowVersion)
+                      .IsRowVersion();
+
+                entity.Property(c => c.MergePattern)
+                      .HasMaxLength(50)
+                      .HasDefaultValue("SameCustomer");
+
+                entity.Property(c => c.CorrelationKey)
+                      .HasMaxLength(256);
+
+                entity.HasIndex(c => c.CorrelationKey);
+            });
 
             modelBuilder.Entity<Alert>()
                 .HasOne(alert => alert.Case)
@@ -77,6 +95,19 @@ namespace FraudRiskMgmt.API.Data
                 .WithMany()
                 .HasForeignKey(proposal => proposal.DecidedBy)
                 .OnDelete(DeleteBehavior.NoAction);
+
+            modelBuilder.Entity<RiskPolicyConfig>(entity =>
+            {
+                entity.HasOne(c => c.UpdatedByUser)
+                      .WithMany()
+                      .HasForeignKey(c => c.UpdatedByUserId)
+                      .OnDelete(DeleteBehavior.NoAction);
+
+                entity.HasOne(c => c.PendingRequestedByUser)
+                      .WithMany()
+                      .HasForeignKey(c => c.PendingRequestedByUserId)
+                      .OnDelete(DeleteBehavior.NoAction);
+            });
         }
     }
 }

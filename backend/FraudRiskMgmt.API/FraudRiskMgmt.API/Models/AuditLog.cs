@@ -4,7 +4,7 @@
     {
         public int AuditLogId { get; set; }
 
-        public int UserId { get; set; }
+        public int? UserId { get; set; }
         public User? User { get; set; }
 
         public string Action { get; set; } = string.Empty;

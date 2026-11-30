@@ -17,5 +17,20 @@ namespace FraudRiskMgmt.API.Models
 
         [MaxLength(500)]
         public string? LastChangeReason { get; set; }
+
+        // Maker-Checker: lưu đề xuất thay đổi ngưỡng chờ Admin thứ hai duyệt
+        public double? PendingAlertThreshold { get; set; }
+        public double? PendingHighConfidenceScore { get; set; }
+        public double? PendingLargeAmount { get; set; }
+
+        [MaxLength(500)]
+        public string? PendingReason { get; set; }
+
+        public int? PendingRequestedByUserId { get; set; }
+        public User? PendingRequestedByUser { get; set; }
+        public DateTime? PendingRequestedAt { get; set; }
+
+        [Timestamp]
+        public byte[] RowVersion { get; set; } = Array.Empty<byte>();
     }
 }

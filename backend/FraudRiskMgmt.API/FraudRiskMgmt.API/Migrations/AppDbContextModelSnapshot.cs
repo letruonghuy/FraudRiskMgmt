@@ -95,7 +95,7 @@ namespace FraudRiskMgmt.API.Migrations
 
                     b.Property<string>("EntityType")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<string>("NewStatus")
                         .HasColumnType("nvarchar(max)");
@@ -106,12 +106,16 @@ namespace FraudRiskMgmt.API.Migrations
                     b.Property<string>("Reason")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int>("UserId")
+                    b.Property<int?>("UserId")
                         .HasColumnType("int");
 
                     b.HasKey("AuditLogId");
 
+                    b.HasIndex("CreatedAt");
+
                     b.HasIndex("UserId");
+
+                    b.HasIndex("EntityType", "EntityId");
 
                     b.ToTable("AuditLogs");
                 });
@@ -177,7 +181,8 @@ namespace FraudRiskMgmt.API.Migrations
                         .HasColumnType("datetime2");
 
                     b.Property<string>("CorrelationKey")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -190,7 +195,10 @@ namespace FraudRiskMgmt.API.Migrations
 
                     b.Property<string>("MergePattern")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("SameCustomer");
 
                     b.Property<int>("OpenedBy")
                         .HasColumnType("int");
@@ -208,6 +216,8 @@ namespace FraudRiskMgmt.API.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("CaseId");
+
+                    b.HasIndex("CorrelationKey");
 
                     b.HasIndex("CustomerId");
 
@@ -294,6 +304,31 @@ namespace FraudRiskMgmt.API.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<double?>("PendingAlertThreshold")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("PendingHighConfidenceScore")
+                        .HasColumnType("float");
+
+                    b.Property<double?>("PendingLargeAmount")
+                        .HasColumnType("float");
+
+                    b.Property<string>("PendingReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("PendingRequestedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("PendingRequestedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -301,6 +336,8 @@ namespace FraudRiskMgmt.API.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("RiskPolicyConfigId");
+
+                    b.HasIndex("PendingRequestedByUserId");
 
                     b.HasIndex("UpdatedByUserId");
 
@@ -404,11 +441,21 @@ namespace FraudRiskMgmt.API.Migrations
                     b.Property<DateTime?>("LastLoginAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("bit");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("PreviousPasswordHash")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SecurityStamp")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
@@ -448,9 +495,7 @@ namespace FraudRiskMgmt.API.Migrations
                 {
                     b.HasOne("FraudRiskMgmt.API.Models.User", "User")
                         .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .HasForeignKey("UserId");
 
                     b.Navigation("User");
                 });
@@ -521,9 +566,17 @@ namespace FraudRiskMgmt.API.Migrations
 
             modelBuilder.Entity("FraudRiskMgmt.API.Models.RiskPolicyConfig", b =>
                 {
+                    b.HasOne("FraudRiskMgmt.API.Models.User", "PendingRequestedByUser")
+                        .WithMany()
+                        .HasForeignKey("PendingRequestedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("FraudRiskMgmt.API.Models.User", "UpdatedByUser")
                         .WithMany()
-                        .HasForeignKey("UpdatedByUserId");
+                        .HasForeignKey("UpdatedByUserId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("PendingRequestedByUser");
 
                     b.Navigation("UpdatedByUser");
                 });
