@@ -9,6 +9,7 @@ namespace FraudRiskMgmt.API.DTOs
         public string Email { get; set; } = string.Empty;
         public string Role { get; set; } = string.Empty;
         public bool IsActive { get; set; }
+        public bool MustChangePassword { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? LastLoginAt { get; set; }
     }
@@ -25,12 +26,19 @@ namespace FraudRiskMgmt.API.DTOs
         public string Email { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Mật khẩu khởi tạo là bắt buộc.")]
-        [StringLength(100, MinimumLength = 6, ErrorMessage = "Mật khẩu phải từ 6 ký tự trở lên.")]
+        [RegularExpression(PasswordRules.Pattern, ErrorMessage = PasswordRules.Message)]
         public string Password { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Vai trò là bắt buộc.")]
         public string Role { get; set; } = "Officer";
     }
+    public static class PasswordRules
+    {
+        // Ít nhất 8 ký tự, có cả chữ và số (khớp isPasswordValid ở frontend)
+        public const string Pattern = @"^(?=.*[A-Za-z])(?=.*\d).{8,100}$";
+        public const string Message = "Mật khẩu phải từ 8 ký tự, gồm cả chữ và số.";
+    }
+
 
     public class UpdateUserRoleRequest
     {
@@ -54,7 +62,7 @@ namespace FraudRiskMgmt.API.DTOs
     public class ResetUserPasswordRequest
     {
         [Required(ErrorMessage = "Mật khẩu mới là bắt buộc.")]
-        [StringLength(100, MinimumLength = 6, ErrorMessage = "Mật khẩu mới phải từ 6 ký tự trở lên.")]
+        [RegularExpression(PasswordRules.Pattern, ErrorMessage = PasswordRules.Message)]
         public string NewPassword { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Lý do đặt lại mật khẩu là bắt buộc.")]

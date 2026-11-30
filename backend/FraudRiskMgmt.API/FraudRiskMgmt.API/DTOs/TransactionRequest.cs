@@ -4,6 +4,9 @@ namespace FraudRiskMgmt.API.DTOs
 {
     public class TransactionRequest
     {
+        [MaxLength(64)]
+        public string? ExternalRef { get; set; }
+
         [Required]
         [Range(1, int.MaxValue, ErrorMessage = "CustomerId phải lớn hơn 0")]
         public int CustomerId { get; set; }

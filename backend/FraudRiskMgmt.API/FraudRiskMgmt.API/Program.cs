@@ -1,14 +1,17 @@
 using FraudRiskMgmt.API.Data;
 using FraudRiskMgmt.API.DTOs;
+using FraudRiskMgmt.API.Middlewares;
 using FraudRiskMgmt.API.Models;
 using FraudRiskMgmt.API.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using System.Security.Claims;
 using System.Text;
-using FraudRiskMgmt.API.Middlewares;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -46,15 +49,25 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 var account = await db.Users
                     .AsNoTracking()
                     .Where(u => u.UserId == userId)
-                    .Select(u => new { u.IsActive, u.DeletedAt, u.Role })
+                    .Select(u => new { u.IsActive, u.DeletedAt, u.Role, u.MustChangePassword, u.SecurityStamp })
                     .FirstOrDefaultAsync();
 
                 if (account == null
                     || !account.IsActive
                     || account.DeletedAt != null
-                    || account.Role.ToString() != tokenRole)
+                    || account.Role.ToString() != tokenRole
+                    || account.SecurityStamp != ctx.Principal?.FindFirstValue("sstamp"))
                 {
+                    ctx.HttpContext.Response.Headers["X-Auth-Reason"] = "account-changed";
                     ctx.Fail("Tài khoản đã bị khóa hoặc đổi quyền, vui lòng đăng nhập lại.");
+                    return;
+                }
+
+                if (account.MustChangePassword
+                    && !ctx.HttpContext.Request.Path.StartsWithSegments("/api/Auth/change-password", StringComparison.OrdinalIgnoreCase))
+                {
+                    ctx.HttpContext.Response.Headers["X-Auth-Reason"] = "must-change-password";
+                    ctx.Fail("Vui lòng đổi mật khẩu tạm thời trước khi sử dụng hệ thống.");
                 }
             }
         };
@@ -68,12 +81,15 @@ builder.Services.AddCors(options =>
     {
         policy
             .WithOrigins(
+                "http://localhost:3000",
+                "http://localhost:3001",
                 "http://localhost:5173",
                 "http://localhost:5174",
                 "http://localhost:5175"
             )
             .AllowAnyHeader()
-            .AllowAnyMethod();
+            .AllowAnyMethod()
+            .WithExposedHeaders("X-Auth-Reason", "X-Export-Count", "X-Export-Truncated");
     });
 });
 
@@ -140,6 +156,31 @@ builder.Services.AddHttpClient<MLService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+builder.Services.AddMemoryCache();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        var payload = ApiResponse<object>.Fail("Bạn đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau 1 phút.");
+        await context.HttpContext.Response.WriteAsJsonAsync(payload, token);
+    };
+
+    options.AddPolicy("LoginLimiter", httpContext =>
+    {
+        var ip = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: ip,
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+});
 var app = builder.Build();
 
 // ---------------------------------------------------------------------------
@@ -154,6 +195,8 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     var passwordService = scope.ServiceProvider.GetRequiredService<PasswordService>();
     var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+
+    db.Database.Migrate();
 
     var isDev = app.Environment.IsDevelopment();
     var adminPassword = builder.Configuration["Seed:AdminPassword"] ?? (isDev ? "Admin@123" : null);
@@ -218,6 +261,7 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseCors("AllowReactApp");
+app.UseRateLimiter();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();

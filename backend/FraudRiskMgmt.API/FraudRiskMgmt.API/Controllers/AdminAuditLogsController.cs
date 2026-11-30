@@ -1,9 +1,12 @@
 ﻿using System.Globalization;
+using System.Security.Claims;
 using System.Text;
 using FraudRiskMgmt.API.Data;
+using FraudRiskMgmt.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace FraudRiskMgmt.API.Controllers
 {
@@ -12,30 +15,38 @@ namespace FraudRiskMgmt.API.Controllers
     [Authorize(Roles = "Admin")]
     public class AdminAuditLogsController : ControllerBase
     {
-        private readonly AppDbContext _db;
+        private const string SummaryCacheKey = "AuditLogs:SummaryMeta";
+        private const int MaxExportRows = 5000;
 
-        public AdminAuditLogsController(AppDbContext db)
+        private readonly AppDbContext _db;
+        private readonly IMemoryCache _cache;
+        private readonly AuditLogService _auditLogService;
+
+        public AdminAuditLogsController(
+            AppDbContext db,
+            IMemoryCache cache,
+            AuditLogService auditLogService)
         {
             _db = db;
+            _cache = cache;
+            _auditLogService = auditLogService;
         }
 
-        // GET /api/admin/audit-logs
-        [HttpGet]
-        public async Task<IActionResult> GetAuditLogs(
-            [FromQuery] int page = 1,
-            [FromQuery] int pageSize = 15,
-            [FromQuery] string? scope = null,
-            [FromQuery] string? action = null,
-            [FromQuery] int? actorId = null,
-            [FromQuery] string? fromDate = null,
-            [FromQuery] string? toDate = null,
-            [FromQuery] string? search = null,
-            CancellationToken ct = default)
+        private int? GetCurrentUserId()
         {
-            page = Math.Max(1, page);
-            pageSize = Math.Clamp(pageSize, 5, 100);
+            var raw = User.FindFirstValue(ClaimTypes.NameIdentifier)
+                      ?? User.FindFirstValue("userId")
+                      ?? User.FindFirstValue("sub");
+            return int.TryParse(raw, out var id) && id > 0 ? id : null;
+        }
 
-            // Thống kê số lượng theo từng nhóm nghiệp vụ trên toàn bộ nhật ký
+        // GET /api/admin/audit-logs/summary (Cache 30s cho số đếm tab & dropdown lọc)
+        [HttpGet("summary")]
+        public async Task<IActionResult> GetSummary(CancellationToken ct = default)
+        {
+            if (_cache.TryGetValue(SummaryCacheKey, out object? cached) && cached != null)
+                return Ok(cached);
+
             var typeGroups = await _db.AuditLogs
                 .AsNoTracking()
                 .GroupBy(a => a.EntityType)
@@ -51,34 +62,6 @@ namespace FraudRiskMgmt.API.Controllers
             var totalAllCount = typeGroups.Sum(g => g.Count);
             var opsCount = Math.Max(0, totalAllCount - userCount - policyCount);
 
-            var query = BuildFilteredQuery(scope, action, actorId, fromDate, toDate, search);
-
-            var totalCount = await query.CountAsync(ct);
-
-            var items = await query
-                .OrderByDescending(a => a.CreatedAt)
-                .ThenByDescending(a => a.AuditLogId)
-                .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .Select(a => new
-                {
-                    a.AuditLogId,
-                    a.UserId,
-                    ActorName = a.User != null ? a.User.FullName : $"User #{a.UserId}",
-                    ActorEmail = a.User != null ? a.User.Email : string.Empty,
-                    ActorRole = a.User != null ? a.User.Role.ToString() : string.Empty,
-                    a.Action,
-                    a.EntityType,
-                    a.EntityId,
-                    a.OldStatus,
-                    a.NewStatus,
-                    a.Reason,
-                    a.Details,
-                    a.CreatedAt
-                })
-                .ToListAsync(ct);
-
-            // Danh sách người thực hiện và loại hành động có trong log để đổ vào dropdown lọc
             var actors = await _db.AuditLogs
                 .AsNoTracking()
                 .Where(a => a.User != null)
@@ -99,11 +82,8 @@ namespace FraudRiskMgmt.API.Controllers
                 .OrderBy(x => x)
                 .ToListAsync(ct);
 
-            return Ok(new
+            var payload = new
             {
-                page,
-                pageSize,
-                totalCount,
                 counts = new
                 {
                     all = totalAllCount,
@@ -112,7 +92,62 @@ namespace FraudRiskMgmt.API.Controllers
                     ops = opsCount
                 },
                 actors,
-                actions,
+                actions
+            };
+
+            _cache.Set(SummaryCacheKey, payload, TimeSpan.FromSeconds(30));
+            return Ok(payload);
+        }
+
+        // GET /api/admin/audit-logs (Chỉ truy vấn dữ liệu phân trang)
+        [HttpGet]
+        public async Task<IActionResult> GetAuditLogs(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 15,
+            [FromQuery] string? scope = null,
+            [FromQuery] string? action = null,
+            [FromQuery] int? actorId = null,
+            [FromQuery] string? fromDate = null,
+            [FromQuery] string? toDate = null,
+            [FromQuery] string? search = null,
+            CancellationToken ct = default)
+        {
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 5, 100);
+
+            var query = BuildFilteredQuery(scope, action, actorId, fromDate, toDate, search);
+            var totalCount = await query.CountAsync(ct);
+
+            var items = await query
+                .OrderByDescending(a => a.CreatedAt)
+                .ThenByDescending(a => a.AuditLogId)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(a => new
+                {
+                    a.AuditLogId,
+                    a.UserId,
+                    ActorName = a.User != null
+                        ? a.User.FullName
+                        : (a.UserId.HasValue ? $"User #{a.UserId}" : "Khách chưa xác thực"),
+                    ActorEmail = a.User != null ? a.User.Email : string.Empty,
+                    ActorRole = a.User != null ? a.User.Role.ToString() : string.Empty,
+                    a.Action,
+                    a.EntityType,
+                    a.EntityId,
+                    a.OldStatus,
+                    a.NewStatus,
+                    a.Reason,
+                    a.Details,
+                    a.CreatedAt
+                })
+                .ToListAsync(ct);
+
+            return Ok(new
+            {
+                page,
+                pageSize,
+                totalCount,
                 items
             });
         }
@@ -130,15 +165,17 @@ namespace FraudRiskMgmt.API.Controllers
         {
             var query = BuildFilteredQuery(scope, action, actorId, fromDate, toDate, search);
 
-            var rows = await query
+            var rawRows = await query
                 .OrderByDescending(a => a.CreatedAt)
                 .ThenByDescending(a => a.AuditLogId)
-                .Take(5000)
+                .Take(MaxExportRows + 1)
                 .Select(a => new
                 {
                     a.AuditLogId,
                     a.CreatedAt,
-                    ActorName = a.User != null ? a.User.FullName : $"User #{a.UserId}",
+                    ActorName = a.User != null
+                        ? a.User.FullName
+                        : (a.UserId.HasValue ? $"User #{a.UserId}" : "Khách chưa xác thực"),
                     ActorEmail = a.User != null ? a.User.Email : string.Empty,
                     ActorRole = a.User != null ? a.User.Role.ToString() : string.Empty,
                     a.EntityType,
@@ -150,6 +187,9 @@ namespace FraudRiskMgmt.API.Controllers
                     a.Reason
                 })
                 .ToListAsync(ct);
+
+            var isTruncated = rawRows.Count > MaxExportRows;
+            var rows = isTruncated ? rawRows.Take(MaxExportRows).ToList() : rawRows;
 
             var sb = new StringBuilder();
             sb.AppendLine("AuditLogId,ThoiGian_UTC+7,NguoiThucHien,Email,VaiTro,DoiTuong,MaDoiTuong,HanhDong,TrangThaiCu,TrangThaiMoi,ChiTietThayDoi,LyDo");
@@ -171,6 +211,22 @@ namespace FraudRiskMgmt.API.Controllers
                     EscapeCsv(r.Details),
                     EscapeCsv(r.Reason)));
             }
+
+            // Ghi lại dấu vết hành động xuất dữ liệu kiểm toán
+            await _auditLogService.LogAsync(
+                userId: GetCurrentUserId(),
+                action: "ExportAuditLogs",
+                entityType: "AuditLog",
+                entityId: 0,
+                oldStatus: null,
+                newStatus: null,
+                reason: "Xuất nhật ký kiểm toán ra tệp CSV",
+                details: $"Đã xuất {rows.Count} bản ghi (scope={scope ?? "all"}, truncated={isTruncated})");
+
+            _cache.Remove(SummaryCacheKey);
+
+            Response.Headers["X-Export-Count"] = rows.Count.ToString(CultureInfo.InvariantCulture);
+            Response.Headers["X-Export-Truncated"] = isTruncated ? "true" : "false";
 
             var bytes = Encoding.UTF8.GetPreamble()
                 .Concat(Encoding.UTF8.GetBytes(sb.ToString()))
@@ -220,7 +276,6 @@ namespace FraudRiskMgmt.API.Controllers
                 query = query.Where(a => a.UserId == actorId.Value);
             }
 
-            // Quy đổi ngày lọc theo giờ Việt Nam (UTC+7) sang UTC trong DB
             if (DateTime.TryParseExact(fromDate?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedFrom))
             {
                 var utcFrom = DateTime.SpecifyKind(parsedFrom, DateTimeKind.Utc).AddHours(-7);
@@ -264,8 +319,11 @@ namespace FraudRiskMgmt.API.Controllers
         private static string EscapeCsv(string? value)
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
-            var escaped = value.Replace("\"", "\"\"");
-            return $"\"{escaped}\"";
+            var trimmed = value.TrimStart();
+            var safe = trimmed.Length > 0 && "=+-@\t\r".Contains(trimmed[0])
+                ? "'" + value
+                : value;
+            return $"\"{safe.Replace("\"", "\"\"")}\"";
         }
     }
 }
