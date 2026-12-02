@@ -56,7 +56,7 @@ namespace FraudRiskMgmt.API.Migrations
 
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<int>("TransactionId")
                         .HasColumnType("int");
@@ -67,7 +67,11 @@ namespace FraudRiskMgmt.API.Migrations
 
                     b.HasIndex("CaseId");
 
-                    b.HasIndex("TransactionId");
+                    b.HasIndex("TransactionId")
+                        .IsUnique()
+                        .HasFilter("[DeletedAt] IS NULL");
+
+                    b.HasIndex("Status", "AssignedTo", "CreatedAt");
 
                     b.ToTable("Alerts");
                 });
@@ -236,7 +240,7 @@ namespace FraudRiskMgmt.API.Migrations
 
                     b.Property<string>("AccountNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
@@ -248,7 +252,33 @@ namespace FraudRiskMgmt.API.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("LockReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("LockedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("LockedByCaseId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("UnlockReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("UnlockedAt")
+                        .HasColumnType("datetime2");
+
                     b.HasKey("CustomerId");
+
+                    b.HasIndex("AccountNumber");
+
+                    b.HasIndex("Status");
 
                     b.ToTable("Customers");
                 });
@@ -409,6 +439,8 @@ namespace FraudRiskMgmt.API.Migrations
                     b.HasIndex("ExternalRef")
                         .IsUnique()
                         .HasFilter("[ExternalRef] IS NOT NULL");
+
+                    b.HasIndex("TransactionTime");
 
                     b.ToTable("Transactions");
                 });

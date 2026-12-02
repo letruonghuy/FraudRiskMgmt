@@ -108,6 +108,25 @@ namespace FraudRiskMgmt.API.Data
                       .HasForeignKey(c => c.PendingRequestedByUserId)
                       .OnDelete(DeleteBehavior.NoAction);
             });
+            modelBuilder.Entity<Customer>(entity =>
+            {
+                entity.HasIndex(c => c.AccountNumber);
+                entity.HasIndex(c => c.Status);
+            });
+
+            modelBuilder.Entity<Transactions>(entity =>
+            {
+                entity.HasIndex(t => t.TransactionTime);
+                entity.HasIndex(t => t.CustomerId);
+            });
+
+            modelBuilder.Entity<Alert>(entity =>
+            {
+                entity.HasIndex(a => new { a.Status, a.AssignedTo, a.CreatedAt });
+                entity.HasIndex(a => a.TransactionId)
+                      .IsUnique()
+                      .HasFilter("[DeletedAt] IS NULL");
+            });
         }
     }
 }
