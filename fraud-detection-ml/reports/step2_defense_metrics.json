@@ -1,0 +1,115 @@
+{
+  "exp1_features": {
+    "rule_1line": {
+      "precision": 1.0,
+      "recall": 0.9726,
+      "f1": 0.9861
+    },
+    "rf_8_base_features": {
+      "threshold": 0.32,
+      "precision": 0.997,
+      "recall": 0.9982,
+      "f1": 0.9976,
+      "roc_auc": 0.9994,
+      "pr_auc": 0.9986
+    },
+    "rf_12_extended_features": {
+      "threshold": 0.32,
+      "precision": 0.997,
+      "recall": 0.9982,
+      "f1": 0.9976,
+      "roc_auc": 0.9994,
+      "pr_auc": 0.9986
+    }
+  },
+  "exp2_cost_threshold": {
+    "validation_cost_analysis": {
+      "optimal_threshold": 0.5,
+      "cost_at_0_50": 3478039.27,
+      "cost_at_optimal": 3478039.27,
+      "cost_reduction_pct": 0.0
+    },
+    "test_metrics_at_optimal_thr": {
+      "threshold": 0.5,
+      "precision": 1.0,
+      "recall": 0.9976,
+      "f1": 0.9988,
+      "roc_auc": 0.9994,
+      "pr_auc": 0.9986
+    }
+  },
+  "exp3_noise_stress": [
+    {
+      "noise_sigma": "0%",
+      "rf_clean_f1": 0.9976,
+      "rf_robust_f1": 0.8218,
+      "rf_robust_pr_auc": 0.9983
+    },
+    {
+      "noise_sigma": "1%",
+      "rf_clean_f1": 0.2418,
+      "rf_robust_f1": 0.7532,
+      "rf_robust_pr_auc": 0.9624
+    },
+    {
+      "noise_sigma": "5%",
+      "rf_clean_f1": 0.2343,
+      "rf_robust_f1": 0.6302,
+      "rf_robust_pr_auc": 0.7415
+    }
+  ],
+  "exp4_hybrid_ml_rules": {
+    "clean_test": {
+      "ml_only": {
+        "threshold": 0.32,
+        "precision": 0.6983,
+        "recall": 0.9982,
+        "f1": 0.8218,
+        "roc_auc": 0.9991,
+        "pr_auc": 0.9983
+      },
+      "hybrid_ml_plus_2rules": {
+        "precision": 0.2141,
+        "recall": 0.9982,
+        "f1": 0.3526
+      }
+    },
+    "noisy_1pct_test": {
+      "rule_1line_f1": 0.0,
+      "ml_only": {
+        "threshold": 0.32,
+        "precision": 0.6069,
+        "recall": 0.9927,
+        "f1": 0.7532,
+        "roc_auc": 0.999,
+        "pr_auc": 0.9624
+      },
+      "hybrid_ml_plus_2rules": {
+        "precision": 0.2039,
+        "recall": 0.9927,
+        "f1": 0.3383
+      }
+    }
+  },
+  "exp5_realtime_latency": {
+    "samples": 500,
+    "p50_ms": 27.1,
+    "p95_ms": 29.12,
+    "p99_ms": 30.02,
+    "sla_target_ms": 500
+  },
+  "robust_model_feature_importances": {
+    "errorBalanceOrig": 0.2913,
+    "origDrainRatio": 0.2082,
+    "oldbalanceOrg": 0.1637,
+    "isFullDrain": 0.0716,
+    "newbalanceDest": 0.0619,
+    "newbalanceOrig": 0.0508,
+    "destZeroBoth": 0.0441,
+    "amount": 0.0338,
+    "oldbalanceDest": 0.0278,
+    "hour": 0.0228,
+    "errorBalanceDest": 0.0195,
+    "isOddHour": 0.0045
+  }
+}
