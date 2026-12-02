@@ -2,12 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
-  CheckCircle2,
   Landmark,
   PenLine,
-  Send,
   ShieldAlert,
-  XCircle,
+  X,
   Zap,
 } from 'lucide-react';
 import { API_BASE, HAS_KEY, escalateTransaction, sendTransaction, sleep } from './api';
@@ -38,6 +36,12 @@ function StatsBar({ stats }) {
           <div className="telemetry-metric">
             <span>Thành công</span>
             <strong className="text-ok">{stats.ok.toLocaleString('vi-VN')}</strong>
+          </div>
+          <div className="telemetry-metric">
+            <span>Bị chặn</span>
+            <strong className={stats.blocked ? 'text-bad' : 'muted'}>
+              {stats.blocked.toLocaleString('vi-VN')}
+            </strong>
           </div>
           {stats.pending > 0 && (
             <div className="telemetry-metric">
@@ -141,7 +145,25 @@ export default function App() {
     const res = await sendTransaction(payload, {
       onRetry: (n, wait) => patchLog(id, { note: `Hệ thống chấm điểm bận (503), gửi lại lần ${n} sau ${wait / 1000}s` }),
     });
-    patchLog(id, { state: 'done', status: res.status, body: res.body, attempts: res.attempts, ms: Date.now() - startedAt });
+
+    const isBlocked = Boolean(res.body?.blocked);
+    const blockReason = res.body?.blockReason || 'Tài khoản nguồn đang bị khóa do quyết định ngăn chặn gian lận.';
+
+    patchLog(id, {
+      state: 'done',
+      status: res.status,
+      body: res.body,
+      attempts: res.attempts,
+      ms: Date.now() - startedAt,
+      blocked: isBlocked,
+      ...(isBlocked ? { note: `BỊ TỪ CHỐI — ${blockReason}` } : {}),
+    });
+
+    if (isBlocked) {
+      const acc = payload.source?.accountNumber || payload.externalRef;
+      setBanner(`BỊ TỪ CHỐI (${acc}): ${blockReason}`);
+    }
+
     return res;
   }, [patchLog]);
 
@@ -224,7 +246,6 @@ export default function App() {
   };
   const stopStream = () => { running.current = false; };
 
-  // Chờ nối API Backend ở Phần 3 để tạo Alert hậu kiểm thật trên hệ thống chính
   const handleEscalate = async (log) => {
     const txId = log.body?.transactionId;
     if (!txId) {
@@ -257,8 +278,19 @@ export default function App() {
     }
   };
 
-const stats = useMemo(() => {
-    const s = { sent: 0, ok: 0, pending: 0, alerts: 0, errors: 0, levels: {}, caught: 0, missed: 0, falsePos: 0 };
+  const stats = useMemo(() => {
+    const s = {
+      sent: 0,
+      ok: 0,
+      blocked: 0,
+      pending: 0,
+      alerts: 0,
+      errors: 0,
+      levels: {},
+      caught: 0,
+      missed: 0,
+      falsePos: 0,
+    };
     for (const l of logs) {
       if (l.state === 'pending') {
         s.pending += 1;
@@ -266,8 +298,14 @@ const stats = useMemo(() => {
       }
       if (l.state !== 'done') continue;
       s.sent += 1;
-      if (l.status === 201 || l.status === 200) s.ok += 1; else s.errors += 1;
+
+      if (l.body?.blocked) {
+        s.blocked += 1;
+        continue;
+      }
+
       if (l.status === 201 || l.status === 200) {
+        s.ok += 1;
         const hasAlert = Boolean(l.body?.alertId || l.manualAlertId);
         if (l.status === 201) {
           if (hasAlert) s.alerts += 1;
@@ -279,6 +317,8 @@ const stats = useMemo(() => {
           else if (l.groundTruth.isFraud && !hasAlert) s.missed += 1;
           else if (!l.groundTruth.isFraud && hasAlert) s.falsePos += 1;
         }
+      } else {
+        s.errors += 1;
       }
     }
     return s;
@@ -318,7 +358,26 @@ const stats = useMemo(() => {
         </div>
       )}
       {loadError && <div className="notice" role="alert"><AlertTriangle size={16} /><span>{loadError}</span></div>}
-      {banner && <div className="notice" role="alert"><AlertTriangle size={16} /><span>{banner}</span></div>}
+      {banner && (
+        <div
+          className="notice"
+          role="alert"
+          style={banner.startsWith('BỊ TỪ CHỐI')
+            ? { background: 'rgba(239, 68, 68, 0.14)', borderColor: 'rgba(239, 68, 68, 0.45)', color: '#fecaca' }
+            : undefined}
+        >
+          {banner.startsWith('BỊ TỪ CHỐI') ? <ShieldAlert size={16} /> : <AlertTriangle size={16} />}
+          <span style={{ flex: 1 }}>{banner}</span>
+          <button
+            type="button"
+            onClick={() => setBanner('')}
+            aria-label="Đóng thông báo"
+            style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 2 }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      )}
 
       <main className="layout">
         <aside className="panel controls" aria-label="Điều khiển">
