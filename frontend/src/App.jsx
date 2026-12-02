@@ -15,6 +15,7 @@ import CaseDetailPage from './pages/CaseDetailPage';
 import AdminUsersPage from './pages/AdminUsersPage';
 import AdminRiskConfigPage from './pages/AdminRiskConfigPage';
 import AdminAuditLogsPage from './pages/AdminAuditLogsPage';
+import CustomerAccountsPage from './pages/CustomerAccountsPage';
 
 const ALL_ROLES = ['Officer', 'Manager'];
 const EVERY_ROLE = ['Officer', 'Manager', 'Admin'];
@@ -68,6 +69,7 @@ export default function App() {
           <Route path="/alerts" element={<Protected><AlertListPage /></Protected>} />
           <Route path="/cases/:id" element={<Protected><CaseDetailPage /></Protected>} />
           <Route path="/cases" element={<Protected><CaseListPage /></Protected>} />
+          <Route path="/customers" element={<Protected roles={['Manager']}><CustomerAccountsPage /></Protected>} />
           <Route path="/dashboard" element={<Protected roles={['Manager']}><DashboardPage /></Protected>} />
           <Route path="/dashboard/tasks" element={<Protected roles={['Manager']}><ManagerTasksPage /></Protected>} />
           <Route path="/admin/users" element={<Protected roles={['Admin']}><AdminUsersPage /></Protected>} />

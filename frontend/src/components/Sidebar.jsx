@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BriefcaseBusiness, ChevronDown, ClipboardCheck,
-  LayoutDashboard, ListFilter, ScrollText, SlidersHorizontal, Users,
+  LayoutDashboard, ListFilter, ScrollText, SlidersHorizontal, UserCheck, Users,
 } from 'lucide-react';
 import logoImg from '../assets/logo.png';
 
@@ -30,12 +30,6 @@ export default function Sidebar({ role }) {
       setOverviewOpen(true);
     }
   }
-
-  // useEffect(() => {
-  //   if (isOverviewActive) {
-  //     setOverviewOpen(true);
-  //   }
-  // }, [isOverviewActive]);
 
   const handleOverviewToggle = () => {
     if (!isOverviewActive) {
@@ -120,6 +114,16 @@ export default function Sidebar({ role }) {
               <BriefcaseBusiness size={18} aria-hidden="true" />
               <span>Hồ sơ điều tra</span>
             </NavLink>
+
+            {role === 'Manager' && (
+              <NavLink
+                to="/customers"
+                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+              >
+                <UserCheck size={18} aria-hidden="true" />
+                <span>Tài khoản khách hàng</span>
+              </NavLink>
+            )}
           </>
         )}
       </nav>

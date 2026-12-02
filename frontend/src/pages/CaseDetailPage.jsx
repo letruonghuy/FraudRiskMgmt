@@ -1,5 +1,19 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, CircleAlert, Clock3, GitMerge, Play, RefreshCw, Send, Unlink, UserRound, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  CircleAlert,
+  Clock3,
+  GitMerge,
+  Lock,
+  Play,
+  RefreshCw,
+  Send,
+  ShieldAlert,
+  Unlink,
+  Unlock,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../contexts/AuthContext';
@@ -28,6 +42,27 @@ const MERGE_PATTERN_CONFIG = {
     color: '#f43f5e',
     bg: 'rgba(244, 63, 94, 0.13)',
     border: 'rgba(244, 63, 94, 0.35)',
+  },
+};
+
+const CUSTOMER_STATUS_CONFIG = {
+  Active: {
+    label: 'Hoạt động bình thường',
+    color: '#22c55e',
+    bg: 'rgba(34, 197, 94, 0.12)',
+    border: 'rgba(34, 197, 94, 0.3)',
+  },
+  Restricted: {
+    label: 'Hạn chế giao dịch',
+    color: '#f59e0b',
+    bg: 'rgba(245, 158, 11, 0.13)',
+    border: 'rgba(245, 158, 11, 0.35)',
+  },
+  Locked: {
+    label: 'Đang bị khóa',
+    color: '#ef4444',
+    bg: 'rgba(239, 68, 68, 0.14)',
+    border: 'rgba(239, 68, 68, 0.38)',
   },
 };
 
@@ -72,7 +107,6 @@ function CaseDetailContent({ id }) {
   const [proposalReason, setProposalReason] = useState('');
 
   // State gộp thêm alert vào Case
-  // State gộp thêm alert vào Case
   const [candidateAlerts, setCandidateAlerts] = useState([]);
   const canAttach = Boolean(
     role === 'Officer' &&
@@ -88,6 +122,11 @@ function CaseDetailContent({ id }) {
   // State tách (unmerge) alert khỏi Case
   const [unmergeTarget, setUnmergeTarget] = useState(null);
   const [unmergeReason, setUnmergeReason] = useState('');
+
+  // State trạng thái tài khoản khách hàng & mở khóa (Manager)
+  const [customerInfo, setCustomerInfo] = useState(null);
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
+  const [unlockReason, setUnlockReason] = useState('');
 
   useEffect(() => {
     let isActive = true;
@@ -119,6 +158,39 @@ function CaseDetailContent({ id }) {
 
     return () => { isActive = false; };
   }, [id, canAttach, reloadKey]);
+
+  const primaryAccount = caseData?.alerts?.[0]?.nameOrig || '';
+
+  useEffect(() => {
+    const searchTerm = primaryAccount || caseData?.customerName || '';
+    if (!searchTerm) return undefined;
+
+    let isActive = true;
+    axiosClient.get('/Customer', { params: { search: searchTerm } })
+      .then((res) => {
+        if (!isActive || !Array.isArray(res.data)) return;
+        const matched = primaryAccount
+          ? res.data.find((c) => c.accountNumber?.toUpperCase() === primaryAccount.toUpperCase()) || res.data[0]
+          : res.data[0];
+        setCustomerInfo(matched || null);
+      })
+      .catch(() => { /* thông tin phụ, bỏ qua nếu lỗi */ });
+
+    return () => { isActive = false; };
+  }, [primaryAccount, caseData?.customerName, reloadKey]);
+  
+  // useEffect(() => {
+  //   if (!caseData?.customerId) return undefined;
+
+  //   let isActive = true;
+  //   axiosClient.get(`/Customer/${caseData.customerId}`)
+  //     .then((res) => {
+  //       if (isActive) setCustomerInfo(res.data);
+  //     })
+  //     .catch(() => { /* thông tin phụ, bỏ qua nếu lỗi */ });
+
+  //   return () => { isActive = false; };
+  // }, [caseData?.customerId, reloadKey]);
 
   const handleRetry = () => {
     setLoading(true);
@@ -203,6 +275,13 @@ function CaseDetailContent({ id }) {
   const canManageAlerts = isOwner && ['Open', 'Investigating', 'Rework'].includes(status);
   const canDecide = isManager && status === 'PendingApproval';
 
+  const customerStatusCfg = customerInfo
+    ? (CUSTOMER_STATUS_CONFIG[customerInfo.status] || CUSTOMER_STATUS_CONFIG.Active)
+    : null;
+  const isCustomerLockedOrRestricted = Boolean(
+    customerInfo && (customerInfo.status === 'Locked' || customerInfo.status === 'Restricted')
+  );
+
   const lastRejection = status === 'Rework'
     ? [...proposals].filter((p) => p.status === 'Rejected').sort((a, b) => new Date(b.decidedAt) - new Date(a.decidedAt))[0]
     : null;
@@ -283,6 +362,25 @@ function CaseDetailContent({ id }) {
 
     setUnmergeTarget(null);
     setUnmergeReason('');
+  };
+
+  const handleConfirmUnlockCustomer = async (event) => {
+    event.preventDefault();
+    const trimmedReason = unlockReason.trim();
+    if (!customerInfo || trimmedReason.length < MIN_REASON_LENGTH || busy) return;
+
+    const ok = await runAction(
+      'unlock-customer',
+      () => axiosClient.put(`/Customer/${customerInfo.customerId}/unlock`, {
+        reason: trimmedReason,
+      }),
+      `Đã mở khóa tài khoản ${customerInfo.accountNumber}.`
+    );
+
+    if (ok) {
+      setUnlockModalOpen(false);
+      setUnlockReason('');
+    }
   };
 
   return (
@@ -746,8 +844,171 @@ function CaseDetailContent({ id }) {
               )}
             </div>
           </section>
+
+          {customerInfo && customerStatusCfg && (
+            <section
+              className="detail-workflow-panel"
+              aria-labelledby="customer-account-heading"
+              style={{ marginTop: 16 }}
+            >
+              <div className="detail-section-heading compact">
+                <div>
+                  <p className="detail-eyebrow">Chủ thể chính</p>
+                  <h2 id="customer-account-heading">Tài khoản khách hàng</h2>
+                </div>
+              </div>
+
+              <div className="detail-workflow-item">
+                {isCustomerLockedOrRestricted ? (
+                  <Lock size={17} aria-hidden="true" style={{ color: customerStatusCfg.color }} />
+                ) : (
+                  <ShieldAlert size={17} aria-hidden="true" style={{ color: customerStatusCfg.color }} />
+                )}
+                <div>
+                  <span>Số tài khoản ({customerInfo.accountNumber})</span>
+                  <div style={{ marginTop: 4 }}>
+                    <span
+                      className="badge"
+                      style={{
+                        color: customerStatusCfg.color,
+                        backgroundColor: customerStatusCfg.bg,
+                        borderColor: customerStatusCfg.border,
+                      }}
+                    >
+                      {customerStatusCfg.label}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {isCustomerLockedOrRestricted && customerInfo.lockReason && (
+                <p
+                  className="case-message warn"
+                  role="status"
+                  style={{ marginTop: 10, fontSize: 12.5, lineHeight: 1.45 }}
+                >
+                  <strong>Lý do áp dụng:</strong> {customerInfo.lockReason}
+                  {customerInfo.lockedAt ? ` (${formatDate(customerInfo.lockedAt)})` : ''}
+                </p>
+              )}
+
+              {isManager && isCustomerLockedOrRestricted && (
+                <div className="detail-action-area" style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="sort-toggle"
+                    disabled={Boolean(busy)}
+                    onClick={() => {
+                      setUnlockModalOpen(true);
+                      setUnlockReason('');
+                    }}
+                    style={{
+                      width: '100%',
+                      justifyContent: 'center',
+                      color: '#86efac',
+                      borderColor: 'rgba(34, 197, 94, 0.35)',
+                    }}
+                  >
+                    <Unlock size={15} aria-hidden="true" />
+                    Mở khóa tài khoản
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
         </aside>
       </div>
+
+      {/* Modal xác nhận mở khóa tài khoản khách hàng (Manager) */}
+      {unlockModalOpen && customerInfo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unlock-customer-modal-title"
+          onClick={() => { if (!busy) setUnlockModalOpen(false); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000,
+            backgroundColor: 'rgba(2, 6, 23, 0.78)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 480,
+              backgroundColor: '#0f172a',
+              border: '1px solid rgba(148, 163, 184, 0.24)',
+              borderRadius: 14,
+              padding: 20,
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div>
+                <p className="detail-eyebrow">Thao tác phê duyệt của Manager</p>
+                <h2 id="unlock-customer-modal-title" style={{ margin: '4px 0 0', fontSize: 18, color: '#f8fafc' }}>
+                  Mở khóa tài khoản {customerInfo.accountNumber}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="sort-toggle"
+                onClick={() => setUnlockModalOpen(false)}
+                disabled={Boolean(busy)}
+                aria-label="Đóng"
+                style={{ padding: '6px 8px' }}
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+
+            <p style={{ marginTop: 10, fontSize: 13.5, color: '#cbd5e1', lineHeight: 1.5 }}>
+              Khách hàng <strong>{customerInfo.fullName}</strong> ({customerInfo.accountNumber}) sẽ được khôi phục trạng thái{' '}
+              <strong>Hoạt động bình thường</strong> và có thể tiếp tục phát sinh giao dịch.
+            </p>
+
+            <form className="case-form" onSubmit={handleConfirmUnlockCustomer} style={{ marginTop: 12 }}>
+              <label htmlFor="unlock-customer-reason">
+                Lý do mở khóa (bắt buộc, {MIN_REASON_LENGTH}–{MAX_REASON_LENGTH} ký tự)
+              </label>
+              <textarea
+                id="unlock-customer-reason"
+                rows={3}
+                maxLength={MAX_REASON_LENGTH}
+                placeholder="Ví dụ: Đã liên hệ xác minh chủ tài khoản và hoàn tất đối soát giao dịch..."
+                value={unlockReason}
+                onChange={(e) => setUnlockReason(e.target.value)}
+                disabled={Boolean(busy)}
+                required
+              />
+              <div className="case-form-actions" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="sort-toggle"
+                  onClick={() => setUnlockModalOpen(false)}
+                  disabled={Boolean(busy)}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="detail-primary-action"
+                  disabled={Boolean(busy) || unlockReason.trim().length < MIN_REASON_LENGTH}
+                >
+                  <Unlock size={14} aria-hidden="true" />
+                  {busy === 'unlock-customer' ? 'Đang mở khóa...' : 'Xác nhận mở khóa'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal xác nhận tách cảnh báo khỏi hồ sơ */}
       {unmergeTarget && (

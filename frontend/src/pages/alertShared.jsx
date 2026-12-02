@@ -66,13 +66,17 @@ const OPEN_STATUSES = new Set(['New', 'Assigned', 'UnderReview', 'AwaitingApprov
 // Ngưỡng tồn đọng (giờ) theo mức rủi ro. Đây là số mình đề xuất, bạn chỉnh theo quy định của đề tài.
 //const SLA_HOURS = { Critical: 24, High: 72, Medium: 168, Low: 336, Safe: 336 };
 const SLA_HOURS = { Critical: 4, High: 24, Medium: 48, Low: 72, Safe: 72 };
+const SLA_AT_RISK_RATIO = 0.75;
 
 export const getBacklog = (alert, now) => {
   if (!OPEN_STATUSES.has(alert?.status)) return null;
   const created = new Date(getCreatedAt(alert)).getTime();
   if (Number.isNaN(created)) return null;
   const hours = Math.max(0, (now - created) / 3600000);
-  return { hours, overdue: hours > (SLA_HOURS[alert.riskLevel] ?? 168) };
+  const slaLimit = SLA_HOURS[alert.riskLevel] ?? 168;
+  const overdue = hours > slaLimit;
+  const atRisk = !overdue && hours >= slaLimit * SLA_AT_RISK_RATIO;
+  return { hours, overdue, atRisk };
 };
 
 export const formatAge = (hours) => {
@@ -94,9 +98,21 @@ export const BacklogCell = ({ alert, now }) => {
   const info = getBacklog(alert, now);
   if (!info) return <span className="cell-time">—</span>;
   return (
-    <span className={`backlog ${info.overdue ? 'overdue' : ''}`}>
+    <span className={`backlog ${info.overdue ? 'overdue' : info.atRisk ? 'at-risk' : ''}`}>
       {formatAge(info.hours)}
       {info.overdue && <span className="backlog-flag">Quá hạn</span>}
+      {info.atRisk && (
+        <span
+          className="backlog-flag"
+          style={{
+            color: '#f59e0b',
+            backgroundColor: 'rgba(245, 158, 11, 0.14)',
+            borderColor: 'rgba(245, 158, 11, 0.35)',
+          }}
+        >
+          AT RISK
+        </span>
+      )}
     </span>
   );
 };
