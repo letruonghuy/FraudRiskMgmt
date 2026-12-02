@@ -469,11 +469,11 @@ namespace FraudRiskMgmt.API.Controllers
                         {
                             InvestigationNoteId = n.InvestigationNoteId,
                             AuthorId = n.AuthorId,
-                            AuthorName = c.OpenedByUser.FullName,
+                            AuthorName = n.Author.FullName,
                             Content = n.Content,
                             CreatedAt = n.CreatedAt,
                         })
-                        .ToList(),
+                    .ToList(),
                     Proposals = c.ActionProposals
                         .OrderBy(p => p.CreatedAt)
                         .Select(p => new CaseDetailProposal
@@ -530,6 +530,55 @@ namespace FraudRiskMgmt.API.Controllers
                 proposal.DecisionNote = decisionNote;
                 proposal.DecidedAt = now;
                 caseItem.UpdatedAt = now;
+
+                if (string.Equals(proposal.Action, "BlockAccount", StringComparison.OrdinalIgnoreCase))
+                {
+                    var customer = await _appDbContext.Customers
+                        .SingleOrDefaultAsync(c => c.CustomerId == caseItem.CustomerId && c.DeletedAt == null);
+                    if (customer != null)
+                    {
+                        var prevStatus = customer.Status;
+                        customer.Status = CustomerStatuses.Locked;
+                        customer.LockedAt = now;
+                        customer.LockReason = $"{proposal.Reason} (Case #{caseItem.CaseId} — Duyệt: {decisionNote})";
+                        customer.LockedByCaseId = caseItem.CaseId;
+                        customer.UnlockedAt = null;
+                        customer.UnlockReason = null;
+
+                        await _auditLogService.LogAsync(
+                            userId: userId,
+                            action: "LockCustomer",
+                            entityType: "Customer",
+                            entityId: customer.CustomerId,
+                            oldStatus: prevStatus,
+                            newStatus: CustomerStatuses.Locked,
+                            reason: customer.LockReason
+                        );
+                    }
+                }
+                else if (string.Equals(proposal.Action, "RestrictTransaction", StringComparison.OrdinalIgnoreCase))
+                {
+                    var customer = await _appDbContext.Customers
+                        .SingleOrDefaultAsync(c => c.CustomerId == caseItem.CustomerId && c.DeletedAt == null);
+                    if (customer != null && customer.Status != CustomerStatuses.Locked)
+                    {
+                        var prevStatus = customer.Status;
+                        customer.Status = CustomerStatuses.Restricted;
+                        customer.LockedAt = now;
+                        customer.LockReason = $"{proposal.Reason} (Case #{caseItem.CaseId} — Duyệt: {decisionNote})";
+                        customer.LockedByCaseId = caseItem.CaseId;
+
+                        await _auditLogService.LogAsync(
+                            userId: userId,
+                            action: "RestrictCustomer",
+                            entityType: "Customer",
+                            entityId: customer.CustomerId,
+                            oldStatus: prevStatus,
+                            newStatus: CustomerStatuses.Restricted,
+                            reason: customer.LockReason
+                        );
+                    }
+                }
 
                 var hasPendingProposal = await _appDbContext.CaseActionProposals
                     .AnyAsync(item =>

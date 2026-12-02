@@ -152,7 +152,11 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-builder.Services.AddHttpClient<MLService>();
+// builder.Services.AddHttpClient<MLService>();
+builder.Services.AddHttpClient<MLService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
@@ -201,6 +205,7 @@ using (var scope = app.Services.CreateScope())
     var isDev = app.Environment.IsDevelopment();
     var adminPassword = builder.Configuration["Seed:AdminPassword"] ?? (isDev ? "Admin@123" : null);
     var officerPassword = builder.Configuration["Seed:OfficerPassword"] ?? (isDev ? "123456789" : null);
+    var managerPassword = builder.Configuration["Seed:ManagerPassword"] ?? (isDev ? "Manager@123" : null);
 
     if (!db.RiskPolicyConfigs.Any())
     {
@@ -248,8 +253,9 @@ using (var scope = app.Services.CreateScope())
     }
 
     SeedUser("officer@bank.com", "Nguyễn Văn Officer", UserRole.Officer, officerPassword);
+    SeedUser("manager@bank.com", "Trần Thị Manager", UserRole.Manager, managerPassword);
     SeedUser("admin@bank.vn", "Quản trị viên hệ thống", UserRole.Admin, adminPassword);
-}
+    }
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

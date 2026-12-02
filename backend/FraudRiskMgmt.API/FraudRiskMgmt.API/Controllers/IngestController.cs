@@ -23,6 +23,9 @@ namespace FraudRiskMgmt.API.Controllers
             try
             {
                 var result = await _ingest.IngestAsync(request);
+                if (result.Blocked)
+                    return StatusCode(StatusCodes.Status422UnprocessableEntity, result);
+
                 return result.Duplicate ? Ok(result) : StatusCode(StatusCodes.Status201Created, result);
             }
             catch (MlUnavailableException ex)

@@ -5,8 +5,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FraudRiskMgmt.API.Services
 {
-    public record IngestResult(int TransactionId, string ExternalRef, bool Duplicate, bool Scored,
-                               double? RiskScore, string RiskLevel, int? AlertId);
+    public record IngestResult(
+        int TransactionId,
+        string ExternalRef,
+        bool Duplicate,
+        bool Scored,
+        double? RiskScore,
+        string RiskLevel,
+        int? AlertId,
+        bool Blocked = false,
+        string? BlockReason = null);
+
     public record ManualAlertResult(int TransactionId, int AlertId, string RiskLevel,
                                 double RiskScore, string Status, bool Created);
 
@@ -39,6 +48,33 @@ namespace FraudRiskMgmt.API.Services
             var dst = req.Destination;
             var origAcc = src.AccountNumber.Trim().ToUpperInvariant();
             var destAcc = dst.AccountNumber.Trim().ToUpperInvariant();
+
+            // Chặn ngay nếu tài khoản nguồn đang bị khóa sau quyết định Maker-Checker
+            var existingCustomer = await _db.Customers
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.AccountNumber == origAcc && c.DeletedAt == null);
+
+            if (existingCustomer != null && existingCustomer.Status == CustomerStatuses.Locked)
+            {
+                var blockReason = string.IsNullOrWhiteSpace(existingCustomer.LockReason)
+                    ? "Tài khoản nguồn đang bị khóa do quyết định ngăn chặn gian lận."
+                    : existingCustomer.LockReason;
+
+                _logger.LogWarning(
+                    "Từ chối giao dịch {Ref} từ tài khoản bị khóa {Account} (Customer #{CustomerId})",
+                    req.ExternalRef, origAcc, existingCustomer.CustomerId);
+
+                return new IngestResult(
+                    TransactionId: 0,
+                    ExternalRef: req.ExternalRef,
+                    Duplicate: false,
+                    Scored: false,
+                    RiskScore: null,
+                    RiskLevel: "Blocked",
+                    AlertId: null,
+                    Blocked: true,
+                    BlockReason: blockReason);
+            }
 
             // Cùng công thức với notebook huấn luyện (dấu quan trọng)
             var errOrig = src.BalanceBefore - src.BalanceAfter - req.Amount;
@@ -77,6 +113,12 @@ namespace FraudRiskMgmt.API.Services
                 level = _policy.Classify(score.Value, req.Amount);
             }
 
+            if (existingCustomer?.Status == CustomerStatuses.Restricted
+                && (level == RiskLevels.Safe || level == RiskLevels.Low))
+            {
+                level = RiskLevels.Medium;
+            }
+
             await using var tx = await _db.Database.BeginTransactionAsync();
             try
             {
@@ -88,6 +130,7 @@ namespace FraudRiskMgmt.API.Services
                     {
                         AccountNumber = origAcc,
                         FullName = string.IsNullOrWhiteSpace(src.HolderName) ? $"Khách hàng {origAcc}" : src.HolderName.Trim(),
+                        Status = CustomerStatuses.Active,
                         CreatedAt = DateTime.UtcNow
                     };
                     _db.Customers.Add(customer);

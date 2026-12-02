@@ -46,20 +46,19 @@ namespace FraudRiskMgmt.API.Controllers
                     ? normalizedEmail[..160] + "…"
                     : normalizedEmail;
 
-                var user = await _appDbContext.Users
-                    .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+                var user = await _appDbContext.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
 
-                if (user == null)
+                if (user == null || !_passwordService.VerifyPassword(user, request.Password, user.PasswordHash))
                 {
-                    _logger.LogWarning("Login thất bại - Email không tồn tại: {Email}", shownEmail);
+                    _logger.LogWarning("Login thất bại cho email: {Email}", shownEmail);
                     await _auditLogService.LogAsync(
-                        userId: null,
+                        userId: user?.UserId,
                         action: "LoginFailed",
                         entityType: "User",
-                        entityId: 0,
+                        entityId: user?.UserId ?? 0,
                         oldStatus: null,
                         newStatus: null,
-                        reason: "Email không tồn tại trong hệ thống",
+                        reason: user == null ? "Email không tồn tại trong hệ thống" : "Mật khẩu không chính xác",
                         details: $"Email thử đăng nhập: {shownEmail}");
                     return Unauthorized(ApiResponse<object>.Fail("Email hoặc mật khẩu không đúng"));
                 }
