@@ -26,6 +26,11 @@ public class WorkflowAndIntegrationTests
             new CaseController(ctx.Db, ctx.AuditLogs, NullLogger<CaseController>.Instance),
             user);
 
+    private static CustomerController CreateCustomerController(SqliteTestContext ctx, User user)
+        => SqliteTestContext.AttachUser(
+            new CustomerController(ctx.Db, ctx.AuditLogs),
+            user);
+
     private static int GetStatusCode(IActionResult result) => result switch
     {
         ForbidResult => 403,
@@ -45,6 +50,7 @@ public class WorkflowAndIntegrationTests
     [InlineData(typeof(CaseController), nameof(CaseController.MergeAlertsIntoCase), "Officer")]
     [InlineData(typeof(CaseController), nameof(CaseController.ApproveProposal), "Manager")]
     [InlineData(typeof(CaseController), nameof(CaseController.RejectProposal), "Manager")]
+    [InlineData(typeof(CustomerController), nameof(CustomerController.UnlockCustomer), "Manager")]
     public void Endpoints_DeclareExpectedAuthorizeRoleAttributes(Type controllerType, string methodName, string expectedRole)
     {
         var method = controllerType.GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance);
@@ -416,7 +422,100 @@ public class WorkflowAndIntegrationTests
             "AddInvestigationNote",
             "AddActionProposal",
             "SubmitForApproval",
+            "RestrictCustomer",
             "ApproveProposal"
         }, actions);
+    }
+
+    [Fact]
+    public async Task BlockAccountAndUnlock_UpdatesCustomerStatus_AndWritesAuditLogs()
+    {
+        using var ctx = new SqliteTestContext();
+        var now = DateTime.UtcNow;
+
+        var tx = new Transactions
+        {
+            CustomerId = ctx.Customer1.CustomerId,
+            TransactionType = "TRANSFER",
+            NameOrig = ctx.Customer1.AccountNumber,
+            NameDest = "MULE_BLOCK_01",
+            Amount = 5_000_000,
+            RiskScore = 0.95,
+            RiskLevel = RiskLevels.Critical,
+            TransactionTime = now
+        };
+        ctx.Db.Transactions.Add(tx);
+        await ctx.Db.SaveChangesAsync();
+
+        var alert = new Alert
+        {
+            TransactionId = tx.TransactionId,
+            RiskScore = 0.95,
+            RiskLevel = RiskLevels.Critical,
+            Status = AlertStatuses.Assigned,
+            AssignedTo = ctx.Officer1.UserId,
+            CreatedAt = now
+        };
+        ctx.Db.Alerts.Add(alert);
+        await ctx.Db.SaveChangesAsync();
+
+        var officerCaseCtrl = CreateCaseController(ctx, ctx.Officer1);
+        var managerCaseCtrl = CreateCaseController(ctx, ctx.ManagerUser);
+        var managerCustomerCtrl = CreateCustomerController(ctx, ctx.ManagerUser);
+
+        // 1. Officer mở Case, điều tra, đề xuất BlockAccount và gửi duyệt
+        Assert.Equal(201, GetStatusCode(await officerCaseCtrl.CreatedCase(new CreateCaseRequest { AlertId = alert.AlertId })));
+        var caseItem = await ctx.Db.Cases.SingleAsync();
+
+        Assert.Equal(200, GetStatusCode(await officerCaseCtrl.InvestigateCase(caseItem.CaseId)));
+        Assert.Equal(200, GetStatusCode(await officerCaseCtrl.AddActionProposal(caseItem.CaseId, new CreateCaseActionProposalRequest
+        {
+            Action = "BlockAccount",
+            Reason = "Tài khoản có dấu hiệu bị chiếm đoạt và tẩu tán toàn bộ số dư"
+        })));
+        Assert.Equal(200, GetStatusCode(await officerCaseCtrl.SubmitForApproval(caseItem.CaseId)));
+
+        // 2. Manager phê duyệt BlockAccount -> Customer chuyển sang Locked
+        var proposal = await ctx.Db.CaseActionProposals.SingleAsync();
+        var approveRes = await managerCaseCtrl.ApproveProposal(caseItem.CaseId, proposal.CaseActionProposalId, new ManagerProposalDecisionRequest
+        {
+            DecisionNote = "Phê duyệt khóa khẩn cấp tài khoản nguồn"
+        });
+        Assert.Equal(200, GetStatusCode(approveRes));
+
+        var lockedCustomer = await ctx.Db.Customers.SingleAsync(c => c.CustomerId == ctx.Customer1.CustomerId);
+        Assert.Equal(CustomerStatuses.Locked, lockedCustomer.Status);
+        Assert.Equal(caseItem.CaseId, lockedCustomer.LockedByCaseId);
+        Assert.NotNull(lockedCustomer.LockedAt);
+        Assert.Contains("Phê duyệt khóa khẩn cấp", lockedCustomer.LockReason);
+
+        // 3. Manager mở khóa: lý do quá ngắn -> 400; lý do hợp lệ -> khôi phục Active
+        var shortReasonRes = await managerCustomerCtrl.UnlockCustomer(
+            lockedCustomer.CustomerId,
+            new CustomerController.UnlockCustomerRequest("abc"));
+        Assert.Equal(400, GetStatusCode(shortReasonRes));
+
+        var unlockRes = await managerCustomerCtrl.UnlockCustomer(
+            lockedCustomer.CustomerId,
+            new CustomerController.UnlockCustomerRequest("Đã xác minh trực tiếp với chủ tài khoản tại quầy giao dịch"));
+        Assert.Equal(200, GetStatusCode(unlockRes));
+
+        var unlockedCustomer = await ctx.Db.Customers.SingleAsync(c => c.CustomerId == ctx.Customer1.CustomerId);
+        Assert.Equal(CustomerStatuses.Active, unlockedCustomer.Status);
+        Assert.NotNull(unlockedCustomer.UnlockedAt);
+
+        // Mở khóa lần 2 khi đã Active -> 409 Conflict
+        var duplicateUnlockRes = await managerCustomerCtrl.UnlockCustomer(
+            lockedCustomer.CustomerId,
+            new CustomerController.UnlockCustomerRequest("Thử mở khóa lại tài khoản đang hoạt động"));
+        Assert.Equal(409, GetStatusCode(duplicateUnlockRes));
+
+        var customerLogs = await ctx.Db.AuditLogs
+            .Where(l => l.EntityType == "Customer" && l.EntityId == lockedCustomer.CustomerId)
+            .OrderBy(l => l.AuditLogId)
+            .Select(l => l.Action)
+            .ToListAsync();
+
+        Assert.Equal(new[] { "LockCustomer", "UnlockCustomer" }, customerLogs);
     }
 }
