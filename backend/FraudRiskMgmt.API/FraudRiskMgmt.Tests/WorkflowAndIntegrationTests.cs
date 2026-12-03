@@ -2,9 +2,11 @@
 using FraudRiskMgmt.API.Controllers;
 using FraudRiskMgmt.API.DTOs;
 using FraudRiskMgmt.API.Models;
+using FraudRiskMgmt.API.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FraudRiskMgmt.Tests;
@@ -30,6 +32,26 @@ public class WorkflowAndIntegrationTests
         => SqliteTestContext.AttachUser(
             new CustomerController(ctx.Db, ctx.AuditLogs),
             user);
+
+    private static AuthController CreateAuthController(SqliteTestContext ctx, PasswordService passwordService)
+    {
+        var jwtConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["JwtSettings:SecretKey"] = "FraudRiskMgmt_SuperSecretTestKey_AtLeast64CharactersLong_2026_TDMU!",
+                ["JwtSettings:Issuer"] = "FraudRiskMgmt.API",
+                ["JwtSettings:Audience"] = "FraudRiskMgmt.Client",
+                ["JwtSettings:ExpiryMinutes"] = "60"
+            })
+            .Build();
+
+        return new AuthController(
+            ctx.Db,
+            passwordService,
+            new JwtService(jwtConfig),
+            ctx.AuditLogs,
+            NullLogger<AuthController>.Instance);
+    }
 
     private static int GetStatusCode(IActionResult result) => result switch
     {
@@ -402,7 +424,7 @@ public class WorkflowAndIntegrationTests
         });
         Assert.Equal(200, GetStatusCode(approveRes));
 
-        // Bước 5: Xác nhận trạng thái cuối cùng & chuỗi Audit Log đầy đủ 7 bước
+        // Bước 5: Xác nhận trạng thái cuối cùng & chuỗi Audit Log đầy đủ 8 bước
         var finalCase = await ctx.Db.Cases.SingleAsync(c => c.CaseId == caseItem.CaseId);
         var finalAlert = await ctx.Db.Alerts.SingleAsync(a => a.AlertId == alert.AlertId);
         Assert.Equal(CaseStatuses.Approved, finalCase.Status);
@@ -517,5 +539,98 @@ public class WorkflowAndIntegrationTests
             .ToListAsync();
 
         Assert.Equal(new[] { "LockCustomer", "UnlockCustomer" }, customerLogs);
+    }
+
+    // ── 5. KIỂM THỬ XÁC THỰC LOGIN & AUDIT CHẶN TÀI KHOẢN KHÓA ───────────────
+
+    [Fact]
+    public async Task Login_InvalidPassword_Returns401Unauthorized()
+    {
+        using var ctx = new SqliteTestContext();
+        var passwordService = new PasswordService();
+        ctx.Officer1.PasswordHash = passwordService.HashPassword(ctx.Officer1, "CorrectPass@123");
+        await ctx.Db.SaveChangesAsync();
+
+        var authCtrl = CreateAuthController(ctx, passwordService);
+        var result = await authCtrl.Login(new LoginRequest
+        {
+            Email = ctx.Officer1.Email,
+            Password = "WrongPassword@999"
+        });
+
+        Assert.IsType<UnauthorizedObjectResult>(result);
+        Assert.Contains(ctx.Db.AuditLogs, l => l.Action == "LoginFailed" && l.UserId == ctx.Officer1.UserId);
+    }
+
+    [Fact]
+    public async Task Login_ValidCredentials_Returns200OkWithJwtToken()
+    {
+        using var ctx = new SqliteTestContext();
+        var passwordService = new PasswordService();
+        ctx.ManagerUser.PasswordHash = passwordService.HashPassword(ctx.ManagerUser, "Manager@123");
+        await ctx.Db.SaveChangesAsync();
+
+        var authCtrl = CreateAuthController(ctx, passwordService);
+        var result = await authCtrl.Login(new LoginRequest
+        {
+            Email = ctx.ManagerUser.Email,
+            Password = "Manager@123"
+        });
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        var payload = Assert.IsType<ApiResponse<LoginResponse>>(okResult.Value);
+        Assert.True(payload.Success);
+        Assert.NotNull(payload.Data);
+        Assert.False(string.IsNullOrWhiteSpace(payload.Data!.Token));
+        Assert.Equal("Manager", payload.Data.Role);
+        Assert.Contains(ctx.Db.AuditLogs, l => l.Action == "LoginSuccess" && l.UserId == ctx.ManagerUser.UserId);
+    }
+
+    [Fact]
+    public async Task IngestAsync_LockedCustomer_BlocksTransactionAndWritesAuditLog()
+    {
+        using var ctx = new SqliteTestContext();
+        ctx.Customer1.Status = CustomerStatuses.Locked;
+        ctx.Customer1.LockReason = "Tài khoản bị khóa theo quyết định điều tra #101";
+        await ctx.Db.SaveChangesAsync();
+
+        var ingestService = new IngestService(
+            ctx.Db,
+            ctx.MlService,
+            ctx.Policy,
+            NullLogger<IngestService>.Instance,
+            ctx.AuditLogs);
+
+        var result = await ingestService.IngestAsync(new IngestTransactionRequest
+        {
+            ExternalRef = "REF-BLOCKED-20261203",
+            Type = "TRANSFER",
+            Amount = 2_500_000,
+            Hour = 15,
+            Source = new AccountSnapshot
+            {
+                AccountNumber = ctx.Customer1.AccountNumber,
+                HolderName = ctx.Customer1.FullName,
+                BalanceBefore = 5_000_000,
+                BalanceAfter = 2_500_000
+            },
+            Destination = new AccountSnapshot
+            {
+                AccountNumber = "C999888777",
+                HolderName = "Tài khoản nhận",
+                BalanceBefore = 0,
+                BalanceAfter = 2_500_000
+            }
+        });
+
+        Assert.True(result.Blocked);
+        Assert.Equal(0, result.TransactionId);
+        Assert.Equal(0, ctx.MlHandler.CallCount);
+        Assert.Equal(0, await ctx.Db.Transactions.CountAsync());
+
+        var audit = await ctx.Db.AuditLogs.SingleAsync(l => l.Action == "TransactionBlocked");
+        Assert.Equal("Customer", audit.EntityType);
+        Assert.Equal(ctx.Customer1.CustomerId, audit.EntityId);
+        Assert.Contains("REF-BLOCKED-20261203", audit.Details);
     }
 }
