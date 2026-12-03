@@ -13,7 +13,7 @@ Hệ thống được triển khai theo kiến trúc đa dịch vụ (multi-serv
 | :--- | :--- | :---: | :--- |
 | **`frontend`** | React 19, Vite, Axios, Recharts | `3000` | Cổng nghiệp vụ cho **Officer**, **Manager** và **Admin** |
 | **`bank-simulator`** | React 19, Vite | `3001` | Giả lập Core Banking phát sinh giao dịch (Kịch bản, Luồng tự động, Nhập tay) |
-| **`backend-api`** | ASP.NET Core 8, EF Core 8 | `5080` | API trung tâm, phân quyền RBAC/JWT, quy trình Alert/Case, Maker-Checker, AuditLog |
+| **`backend-api`** | ASP.NET Core 8, EF Core 8 | `5000` | API trung tâm, phân quyền RBAC/JWT, quy trình Alert/Case, Maker-Checker, AuditLog |
 | **`ml-service`** | Python 3.11, FastAPI, scikit-learn | *(nội bộ)* | Dịch vụ chấm điểm rủi ro giao dịch `TRANSFER` & `CASH_OUT` |
 | **`sqlserver`** | SQL Server 2022 | `1433` | Lưu trữ dữ liệu giao dịch, cảnh báo, hồ sơ điều tra và nhật ký kiểm toán bất biến |
 
@@ -29,7 +29,7 @@ Hệ thống được triển khai theo kiến trúc đa dịch vụ (multi-serv
    - Gom nhóm nhiều cảnh báo thành một hồ sơ điều tra theo 3 mẫu hình: **Cùng khách hàng (`SameCustomer`)**, **Tài khoản nhận chung (`SameDestination` / Money Mule)**, và **Chuỗi dòng tiền (`MoneyTrail` / Layering)**; hỗ trợ gộp thêm hoặc tách cảnh báo kèm lý do bắt buộc.
 3. **Phê duyệt hai cấp Maker–Checker & Phong tỏa thực tế:**
    - **Officer (Maker)** lập ghi chú điều tra, đề xuất hành động (`BlockAccount`, `RestrictTransaction`, `Monitor`, `Clear`) và gửi duyệt.
-   - **Manager (Checker)** phê duyệt hoặc từ chối (người mở hồ sơ không thể tự duyệt). Khi duyệt `BlockAccount`, tài khoản khách hàng chuyển sang trạng thái `Locked` và mọi giao dịch phát sinh tiếp theo từ tài khoản này bị từ chối tức thì (`HTTP 422`). Manager có quyền mở khóa kèm lý do kiểm toán.
+   - **Manager (Checker)** phê duyệt hoặc từ chối (người mở hồ sơ không thể tự duyệt). Khi duyệt `BlockAccount`, tài khoản khách hàng chuyển sang trạng thái `Locked` và mọi giao dịch phát sinh tiếp theo từ tài khoản này bị từ chối tức thì (`HTTP 422`) kèm nhật ký kiểm toán `TransactionBlocked`. Manager có quyền mở khóa kèm lý do kiểm toán.
 4. **Quản trị & Nhật ký kiểm toán bất biến (Immutable Audit Log):**
    - Admin quản lý người dùng, cấp lại mật khẩu tạm (ép đổi mật khẩu lần đầu), cấu hình tham số rủi ro theo quy trình Maker–Checker.
    - Bảng `AuditLogs` được bảo vệ bằng SQL Server Trigger `TR_AuditLogs_Immutable` ngăn chặn mọi thao tác `UPDATE` và `DELETE`.
@@ -53,3 +53,53 @@ docker compose up -d --build
 
 # 3. Kiểm tra trạng thái container
 docker compose ps
+```
+
+### Địa chỉ truy cập & Tài khoản mặc định (môi trường Development)
+
+* **Cổng nghiệp vụ nhân viên (`frontend`):** `http://localhost:3000`
+* **Ứng dụng giả lập Core Banking (`bank-simulator`):** `http://localhost:3001`
+* **Swagger API (`backend-api`):** `http://localhost:5000/swagger`
+
+| Vai trò | Email đăng nhập | Mật khẩu mặc định | Quyền hạn chính |
+| :--- | :--- | :--- | :--- |
+| **Officer (Maker)** | `officer@bank.com` | `123456789` | Nhận cảnh báo, điều tra, gom nhóm hồ sơ, gửi đề xuất hành động |
+| **Manager (Checker)** | `manager@bank.com` | `Manager@123` | Phân công cảnh báo, phê duyệt/từ chối hồ sơ, mở khóa tài khoản khách hàng |
+| **Admin** | `admin@bank.vn` | `Admin@123` | Quản lý người dùng, cấp lại mật khẩu, cấu hình tham số rủi ro |
+
+---
+
+## 4. Kiểm thử tự động & Hiệu năng
+
+### Chạy bộ kiểm thử tự động (42 tests)
+
+```powershell
+# 1. Backend API (33 xUnit tests)
+dotnet test backend/FraudRiskMgmt.API/FraudRiskMgmt.Tests
+
+# 2. Frontend Web (ESLint + 5 Vitest tests + Production Build)
+npm --prefix frontend run lint
+npm --prefix frontend test -- --run
+npm --prefix frontend run build
+
+# 3. ML Service (4 pytest tests — chạy trong môi trường ảo đã cài requirements.txt)
+cd fraud-detection-ml
+python -m pytest -q tests
+cd ..
+```
+
+### Chỉ số mô hình & Hiệu năng hệ thống
+
+* **Mô hình triển khai (`random_forest.pkl` trên tập Test 554.082 giao dịch, ngưỡng `0.32`):** `Precision = 0.9988`, `Recall = 0.9963`, `F1-Score = 0.9976`, `PR-AUC = 0.9970` (chi tiết đầy đủ tại `fraud-detection-ml/ML_MODEL_CARD.md`).
+* **Hiệu năng độ trễ:**
+  * Độ trễ suy luận thuần của mô hình ML (trong tiến trình Python, `500` mẫu đơn lẻ): **`p50 = 28.66 ms`**, `p95 = 32.60 ms`, `p99 = 39.79 ms`.
+  * Độ trễ HTTP đầu cuối `POST /api/ingest/transactions` (Docker multi-service + FastAPI ML + SQL Server, `1.000` giao dịch tuần tự, `100%` HTTP `201`): **`p50 = 52.96 ms`**, **`p95 = 66.85 ms`**, **`p99 = 86.65 ms`** (`mean = 55.44 ms`, thông lượng `18.03 req/s` — lưu tại `fraud-detection-ml/reports/e2e_ingest_latency.json`).
+
+---
+
+## 5. Kịch bản trình diễn (Demo Walkthrough)
+
+1. **Phát sinh giao dịch (`bank-simulator` — `http://localhost:3001`):** Gửi các nhóm kịch bản (`fraud_high`, `fraud_mid`, `normal`, `rule_only`, `missed_fraud`, `false_positive`).
+2. **Phân công & Điều tra (`frontend` — `http://localhost:3000`):** Đăng nhập `manager@bank.com` để phân công cảnh báo cho Officer; chuyển sang `officer@bank.com` để mở hồ sơ điều tra (hoặc gộp nhiều cảnh báo cùng tài khoản đích), ghi chú và đề xuất **Khóa tài khoản (`BlockAccount`)**.
+3. **Phê duyệt Maker–Checker & Chặn giao dịch thực tế:** Đăng nhập `manager@bank.com` phê duyệt đề xuất; quay lại `bank-simulator` gửi tiếp giao dịch từ tài khoản vừa khóa để kiểm chứng phản hồi chặn tức thì (`HTTP 422`) và kiểm tra vết `TransactionBlocked` trong **Nhật ký kiểm toán**.
+4. **Mở khóa tài khoản:** Vào trang **Tài khoản khách hàng** (`/customers`) bằng quyền `Manager` để mở khóa tài khoản kèm lý do xác minh.

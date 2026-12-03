@@ -5,13 +5,13 @@
 | Thuộc tính | Giá trị |
 | :--- | :--- |
 | **Tên hệ thống** | Hệ thống quản lý rủi ro gian lận trong giao dịch ngân hàng tích hợp học máy (`FraudRiskMgmt`) |
-| **Tệp đóng gói (Artifact)** | `models/random_forest.pkl` (~1.1 MB, nén `compress=3` qua `joblib`) |
+| **Tệp đóng gói triển khai (Production Artifact)** | `models/random_forest.pkl` (~1.1 MB, nén `compress=3` qua `joblib`) |
 | **Phiên bản mô hình** | `1.0.0` |
 | **Thời điểm huấn luyện** | `2026-11-20T09:31:01` |
 | **Thuật toán chính** | `RandomForestClassifier` (`scikit-learn 1.9.0`) |
 | **Chiến lược xử lý mất cân bằng** | Trọng số lớp tự động theo từng cây (`class_weight='balanced_subsample'`) |
-| **Siêu tham số tối ưu** | `n_estimators=150`, `max_depth=None`, `min_samples_leaf=1`, `max_features='sqrt'`, `max_samples=0.5`, `random_state=42` |
-| **Ngưỡng quyết định mặc định** | `0.32` (tối ưu F1-Score trên tập Validation độc lập) |
+| **Siêu tham số tối ưu (Production)** | `n_estimators=150`, `max_depth=None`, `min_samples_leaf=1`, `max_features='sqrt'`, `max_samples=0.5`, `random_state=42` |
+| **Ngưỡng quyết định vận hành** | `0.32` (tối ưu F1-Score trên tập Validation độc lập) |
 | **Dịch vụ suy luận** | FastAPI (`POST /predict`), nhận 8 đặc trưng số học và trả về xác suất rủi ro `risk_score ∈ [0, 1]` |
 
 ---
@@ -20,7 +20,7 @@
 
 ### 2.1. Mục đích sử dụng
 * Chấm điểm rủi ro gian lận theo thời gian thực cho các giao dịch ngân hàng trực tuyến trước khi chuyển sang bộ quy tắc phân tầng nghiệp vụ (`RiskPolicy`) và quy trình điều tra cảnh báo (`Alert` / `Case`).
-* Cung cấp mức độ đóng góp đặc trưng (`feature_importances_`) phục vụ giải thích kết quả dự đoán trên giao diện điều tra viên.
+* Cung cấp trọng số quan trọng đặc trưng toàn cục (`feature_importances_`) phục vụ tham chiếu giải thích trên giao diện điều tra viên và trang cấu hình quản trị.
 
 ### 2.2. Phạm vi loại giao dịch
 * **Luồng chấm điểm ML (`TRANSFER`, `CASH_OUT`)**: Toàn bộ `8,213` ca gian lận trong bộ dữ liệu PaySim đều tập trung ở hai loại giao dịch chuyển khoản và rút tiền mặt. Mô hình chỉ huấn luyện và suy luận trên hai loại này.
@@ -36,9 +36,9 @@
 * **Chiến lược chia dữ liệu (60% / 20% / 20%, phân tầng theo nhãn `isFraud`, `random_state=42`)**:
   * **Tập huấn luyện (Train – 60%)**: `1,662,245` giao dịch.
   * **Tập kiểm định (Validation – 20%)**: `554,082` giao dịch (dùng để so sánh mô hình và chọn ngưỡng tối ưu).
-  * **Tập kiểm thử độc lập (Test – 20%)**: `554,082` giao dịch (`1,643` ca gian lận, `552,439` giao dịch hợp lệ — chỉ đánh giá một lần cuối cùng).
+  * **Tập kiểm thử độc lập (Test – 20%)**: `554,082` giao dịch (`1,643` ca gian lận, `552,439` giao dịch hợp lệ — chỉ đánh giá cuối cùng).
 
-### 3.2. Danh sách 8 đặc trưng đầu vào & Mức độ quan trọng
+### 3.2. Danh sách 8 đặc trưng đầu vào của mô hình triển khai (`random_forest.pkl`)
 
 Đặc trưng `is_merchant` đã được loại bỏ vì sau khi lọc `TRANSFER` và `CASH_OUT`, toàn bộ tài khoản đích đều là khách hàng (`C...`), khiến `is_merchant` luôn bằng `0`.
 
@@ -74,7 +74,7 @@ Tất cả mô hình được đánh giá trên tập Validation (`554,082` dòn
 
 Sau bước tìm kiếm ngẫu nhiên `RandomizedSearchCV` (3-fold Stratified CV trên mẫu `400,000` giao dịch, `PR-AUC CV = 0.9958`) và huấn luyện lại trên toàn bộ `1,662,245` dòng Train, ngưỡng tối ưu trên Validation hội tụ về **`0.3200`**.
 
-### 4.2. Hiệu năng trên tập Test độc lập (`554,082` giao dịch, ngưỡng `0.32`)
+### 4.2. Hiệu năng mô hình triển khai (`random_forest.pkl`) trên tập Test (`554,082` giao dịch, ngưỡng `0.32`)
 
 | Chỉ số | Giá trị trên Test | Khoảng tin cậy 95% (500 lần Bootstrap) | Độ ổn định qua 5 Seed (`7, 21, 123, 2024, 31415`) |
 | :--- | :---: | :---: | :---: |
@@ -102,24 +102,64 @@ Sau bước tìm kiếm ngẫu nhiên `RandomizedSearchCV` (3-fold Stratified CV
 
 ---
 
-## 5. Hạn chế của dữ liệu mô phỏng & Phép thử chịu nhiễu (Limitations & Stress Test)
+## 5. Phép thử chịu nhiễu số dư & Thí nghiệm mở rộng (Stress Test & Robustness Experiments)
 
-Bộ dữ liệu PaySim được sinh từ mô hình mô phỏng giao dịch di động, trong đó nhiều giao dịch gian lận có quy luật rút cạn số dư nguồn (`oldbalanceOrg > 0`, `newbalanceOrig == 0`, `errorBalanceOrig ≈ 0`). Để đánh giá khả năng thích nghi khi số dư thực tế có sai số đồng bộ hoặc nhiễu nghiệp vụ, mô hình được kiểm thử bằng cách nhân nhiễu chuẩn $\mathcal{N}(1, \sigma^2)$ vào `oldbalanceOrg` và `newbalanceDest` trên tập Test:
+Bộ dữ liệu PaySim được sinh từ mô hình mô phỏng giao dịch di động, trong đó phần lớn ca gian lận tuân theo quy luật rút cạn số dư nguồn (`oldbalanceOrg > 0`, `newbalanceOrig == 0`, `errorBalanceOrig ≈ 0`). Để đánh giá khả năng thích nghi khi số dư đầu vào có sai số đồng bộ trong thực tế, hệ thống thực hiện kiểm thử bằng cách nhân nhiễu chuẩn $\mathcal{N}(1, \sigma^2)$ vào các cột số dư trên tập Test (`554,082` dòng) và lưu toàn bộ kết quả tại `reports/step2_defense_metrics.json`.
 
-| Mức nhiễu số dư ($\sigma$) | F1-Score | PR-AUC | Nhận xét kỹ thuật |
-| :--- | :---: | :---: | :--- |
-| $\sigma = 0\%$ (Dữ liệu chuẩn PaySim) | `0.9976` | `0.9970` | Độ chính xác gần như tuyệt đối nhờ tín hiệu kế toán số dư |
-| $\sigma = 1\%$ | `0.6544` | `0.7823` | Nhạy cảm mạnh với sai lệch số dư nhỏ vì `errorBalanceOrig` chiếm `45.18%` trọng số |
-| $\sigma = 5\%$ | `0.5301` | `0.5212` | Hiệu năng suy giảm rõ rệt khi biến động số dư bị nhiễu |
-| $\sigma = 15\%$ | `0.3671` | `0.2956` | Cần huấn luyện lại trên dữ liệu thực tế hoặc bổ sung đặc trưng hành vi chuỗi thời gian |
+### 5.1. Nhóm 1: Mô hình triển khai (`random_forest.pkl`, 8 đặc trưng, `threshold = 0.32`)
 
-**Khuyến nghị triển khai thực tế**: Khi chuyển từ môi trường mô phỏng sang dữ liệu Core Banking thật, cần thu thập thêm đặc trưng hành vi lịch sử theo cửa sổ thời gian (tần suất giao dịch trong 1h/24h, thiết bị mới, vị trí địa lý, độ tuổi tài khoản) để giảm sự phụ thuộc vào biến động số dư tức thời, đồng thời định kỳ hiệu chỉnh lại ngưỡng qua cơ chế cấu hình động của hệ thống.
+Đo trên hai giao thức tiêm nhiễu:
+* **Giao thức A (Notebook gốc — tiêm nhiễu lên 2 cột `oldbalanceOrg`, `newbalanceDest`)**:
+  * $\sigma = 0\%$: `F1 = 0.9976`, `PR-AUC = 0.9970`
+  * $\sigma = 1\%$: `F1 = 0.6544`, `PR-AUC = 0.7823`
+  * $\sigma = 5\%$: `F1 = 0.5301`, `PR-AUC = 0.5212`
+  * $\sigma = 15\%$: `F1 = 0.3671`, `PR-AUC = 0.2956`
+* **Giao thức B (`step2_experiments.py` — tiêm nhiễu đồng thời lên cả 4 cột số dư `oldbalanceOrg`, `newbalanceOrig`, `oldbalanceDest`, `newbalanceDest`, `seed=123`)**:
+
+| Mức nhiễu số dư ($\sigma$) | Precision | Recall | F1-Score | ROC-AUC | PR-AUC |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| $\sigma = 0\%$ (Dữ liệu sạch) | `0.9982` | `0.9957` | **`0.9970`** | `0.9991` | `0.9981` |
+| $\sigma = 1\%$ (4 cột số dư) | `0.8509` | `0.5073` | **`0.6356`** | `0.9625` | `0.7053` |
+| $\sigma = 5\%$ (4 cột số dư) | `0.5199` | `0.5085` | **`0.5142`** | `0.9440` | `0.3810` |
+
+*Nhận xét*: Do đặc trưng kế toán `errorBalanceOrig` chiếm `45.18%` trọng số, khi cả 4 cột số dư cùng chịu nhiễu $\sigma = 1\%$, `Recall` của mô hình chuẩn giảm từ `0.9957` xuống `0.5073` (`F1 = 0.6356`).
+
+### 5.2. Nhóm 2: Mô hình thí nghiệm huấn luyện tăng cường nhiễu (`rf_robust`, 12 đặc trưng, $\sigma_{\text{train}} = 1.5\%$) & Quét ngưỡng
+
+Để kiểm chứng giải pháp khắc phục độ nhạy nhiễu mà không làm xáo trộn artifact triển khai hiện tại, nhóm thực hiện thí nghiệm mở rộng huấn luyện `rf_robust` (`12` đặc trưng gồm `8` đặc trưng gốc + `origDrainRatio`, `isFullDrain`, `destZeroBoth`, `isOddHour`; `max_depth=18`, `n_estimators=150`) trên tập Train trộn dữ liệu sạch và dữ liệu tiêm nhiễu $\sigma = 1.5\%$, sau đó quét ngưỡng `0.20 → 0.60` trên tập Validation trộn (`50%` sạch + `50%` nhiễu $\sigma = 1\%$):
+
+1. **Kết quả quét ngưỡng trên tập Validation trộn (`exp3c_robust_threshold_sweep`)**:
+   * Tại ngưỡng mặc định `0.32`: `Precision` chỉ đạt `0.6279–0.6531` (báo nhầm nhiều trên dữ liệu sạch).
+   * Khi tăng ngưỡng từ `0.20` lên `0.60`, `F1-Score` trên Validation tăng đều từ `0.7326` lên **`0.8860`** (`Precision = 0.8058`, `Recall = 0.9839`).
+2. **Đối chiếu hiệu năng trên tập Test (Giao thức nhiễu 4 cột số dư)**:
+
+| Cấu hình mô hình | Ngưỡng | F1 ($\sigma = 0\%$) | F1 ($\sigma = 1\%$) | F1 ($\sigma = 5\%$) | PR-AUC ($\sigma = 1\%$) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `rf_12` (Huấn luyện chỉ dữ liệu sạch, `max_depth=18`) | `0.32` | `0.9976` | `0.2418` | `0.2343` | — |
+| `random_forest.pkl` (Triển khai hiện tại, `max_samples=0.5`) | `0.32` | **`0.9970`** | `0.6356` | `0.5142` | `0.7053` |
+| `rf_robust` (Tăng cường nhiễu $\sigma=1.5\%$, ngưỡng mặc định) | `0.32` | `0.8218` | `0.7532` | `0.6302` | `0.9624` |
+| **`rf_robust` (Tăng cường nhiễu $\sigma=1.5\%$, sau chỉnh ngưỡng)** | **`0.60`** | **`0.9841`** | **`0.8181`** | **`0.6256`** | **`0.9624`** |
+
+*Kết luận kỹ thuật*: Việc kết hợp huấn luyện tăng cường nhiễu với hiệu chỉnh ngưỡng lên `0.60` giúp nâng `F1` trong môi trường nhiễu $\sigma = 1\%$ lên **`0.8181`** (`PR-AUC = 0.9624`, vượt trội so với `0.6356` của mô hình triển khai) trong khi vẫn duy trì `F1 = 0.9841` (`Precision = 0.9710`, `Recall = 0.9976`) trên dữ liệu sạch. Trong phiên bản đồ án `v1.0`, hệ thống giữ nguyên `random_forest.pkl` (`0.32`) để đồng bộ kịch bản mô phỏng PaySim và ghi nhận `rf_robust (threshold=0.60)` làm cấu hình khuyến nghị khi tích hợp Core Banking thực tế.
+
+### 5.3. Nhóm 3: Các kết quả thực nghiệm âm (Negative Results) & Giới hạn mô hình
+
+1. **Luật cứng 1 dòng rất mạnh trên PaySim sạch nhưng sụp đổ khi có nhiễu**: Quy tắc `(oldbalanceOrg > 0) & (newbalanceOrig == 0) & (abs(errorBalanceOrig) < 1e-5)` đạt `F1 = 0.9861` trên dữ liệu sạch nhưng giảm về **`0.0000`** ngay ở mức nhiễu $\sigma = 1\%$ do điều kiện so sánh bằng tuyệt đối bị phá vỡ.
+2. **Bổ sung 4 đặc trưng hành vi (`origDrainRatio`, `isFullDrain`, `destZeroBoth`, `isOddHour`)**: Không làm thay đổi chỉ số trên tập Test sạch (`F1 = 0.9976`, `PR-AUC = 0.9986` như `8` đặc trưng gốc), nhưng đóng góp `32.84%` tổng trọng số (`origDrainRatio = 20.82%`, `isFullDrain = 7.16%`, `destZeroBoth = 4.41%`, `isOddHour = 0.45%`) trong mô hình chịu nhiễu `rf_robust`.
+3. **Tối ưu ngưỡng theo chi phí nghiệp vụ (`exp2_cost_threshold`)**: Với giả định thiệt hại bỏ sót bằng `amount` và chi phí thẩm định mỗi cảnh báo là `50,000 VNĐ`, điểm tối ưu trên Validation giữ nguyên tại ngưỡng `0.50` (`cost_reduction_pct = 0.0%`).
+4. **Kết hợp OR trực tiếp giữa ML và 2 luật tĩnh (`ODD_HOUR_LARGE`, `AMT_SPIKE`)**: Làm giảm mạnh độ chính xác (`F1` giảm từ `0.8218` xuống `0.3526` trên dữ liệu sạch; từ `0.7532` xuống `0.3383` ở nhiễu `1%`) do phát sinh quá nhiều cảnh báo giả (`Precision ≈ 0.21`), khẳng định vai trò sàng lọc chính của mô hình học máy thay vì cộng gộp luật tĩnh thiếu điều kiện.
 
 ---
 
-## 6. Tích hợp chính sách rủi ro (`RiskPolicy`) & Dữ liệu mô phỏng (`simulator_source.csv`)
+## 6. Độ trễ suy luận & Tích hợp chính sách rủi ro (`RiskPolicy`)
 
-### 6.1. Ma trận phân tầng rủi ro tại Backend (`FraudRiskMgmt.API`)
+### 6.1. Độ trễ suy luận của mô hình & Độ trễ đầu cuối hệ thống
+* **Độ trễ suy luận thuần trong tiến trình Python (`exp5_realtime_latency`, `500` lượt đơn lẻ, sau `20` lượt warm-up)**:
+  * `p50`: **`28.66 ms`** | `p95`: **`32.60 ms`** | `p99`: **`39.79 ms`**
+* **Độ trễ HTTP đầu cuối `POST /api/ingest/transactions` (`e2e_ingest_latency.json`, `1.000` giao dịch `TRANSFER` / `CASH_OUT` qua Docker Compose, gồm xác thực API Key, gọi `ml-service` và ghi SQL Server)**:
+  * `p50`: **`52.96 ms`** | `p95`: **`66.85 ms`** | `p99`: **`86.65 ms`** | Trung bình: **`55.44 ms`** | Thông lượng tuần tự: **`18.03 req/s`** (đạt mục tiêu `< 500 ms`).
+
+### 6.2. Ma trận phân tầng rủi ro tại Backend (`FraudRiskMgmt.API`)
 Xác suất `risk_score` do mô hình trả về được kết hợp với giá trị giao dịch `amount` (mốc `LargeAmount = 1,500,000`, tương ứng phân vị 75% số tiền gian lận) để phân thành 5 mức độ:
 * **`Safe`**: `risk_score < 0.32` (Cho qua, không tạo `Alert`).
 * **`Low`**: `0.32 <= risk_score < 0.85` và `amount < 1,500,000` (Tạo `Alert` mức thấp).
@@ -127,7 +167,7 @@ Xác suất `risk_score` do mô hình trả về được kết hợp với giá
 * **`High`**: `risk_score >= 0.85` và `amount < 1,500,000` (Tạo `Alert` mức cao).
 * **`Critical`**: `risk_score >= 0.85` và `amount >= 1,500,000` (Tạo `Alert` mức nghiêm trọng).
 
-### 6.2. Cấu trúc tập dữ liệu kịch bản cho Transaction Simulator (`data/simulator_source.csv`)
+### 6.3. Cấu trúc tập dữ liệu kịch bản cho Transaction Simulator (`data/simulator_source.csv`)
 Tập dữ liệu phục vụ trình diễn hệ thống gồm **26,645** giao dịch trích từ tập Test độc lập và nhóm giao dịch ngoài luồng ML:
 * `normal`: `20,000` giao dịch sạch (`TRANSFER` / `CASH_OUT`).
 * `rule_only`: `5,000` giao dịch (`PAYMENT`, `CASH_IN`, `DEBIT`) đi thẳng qua luồng quy tắc.
@@ -135,6 +175,9 @@ Tập dữ liệu phục vụ trình diễn hệ thống gồm **26,645** giao d
 * `fraud_mid`: `17` ca gian lận có điểm rủi ro trung bình (`0.32 <= score < 0.85`).
 * `missed_fraud`: `6` ca gian lận biên bị mô hình bỏ sót (`score < 0.32`) để kiểm thử tình huống hậu kiểm thủ công.
 * `false_positive`: `2` ca sạch bị báo nhầm (`score >= 0.32`) để kiểm thử quy trình đóng cảnh báo `FalsePositive`.
+
+---
+
 ## 7. Ma trận nhầm lẫn trên tập Test độc lập (`554,082` giao dịch, `threshold = 0.32`)
 
 | Thực tế \ Dự đoán | Dự đoán Hợp lệ (`0`) | Dự đoán Gian lận (`1`) | Tổng thực tế |
@@ -147,13 +190,16 @@ Tập dữ liệu phục vụ trình diễn hệ thống gồm **26,645** giao d
 
 ---
 
-## 8. Hướng dẫn tái lập quá trình huấn luyện (Reproducibility)
+## 8. Hướng dẫn tái lập quá trình huấn luyện & Kiểm thử (Reproducibility)
 
-1. **Môi trường thực thi**: Python `3.11.9` với các thư viện chính: `scikit-learn==1.9.0`, `imbalanced-learn`, `xgboost`, `lightgbm`, `pandas`, `numpy`, `joblib`, `matplotlib`.
+1. **Môi trường thực thi**: Python `3.11.9` với các thư viện cố định trong `fraud-detection-ml/requirements.txt` (`scikit-learn==1.9.0`, `fastapi`, `uvicorn`, `pydantic`, `joblib`, `pandas`, `numpy`, `pytest`, `httpx`).
 2. **Dữ liệu đầu vào**: Đặt tệp gốc từ Kaggle (`Synthetic Financial Datasets For Fraud Detection`) đúng đường dẫn:
    `fraud-detection-ml/data/PS_20174392719_1491204439457_log.csv` (kích thước chuẩn `6,362,620` dòng $\times$ `11` cột, không lưu đè bằng Excel).
-3. **Thứ tự thực thi**: Mở `fraud_model_training.ipynb` và chạy tuần tự toàn bộ các cell từ trên xuống dưới (**Run All**) với hạt giống cố định `RANDOM_STATE = 42`.
+3. **Thứ tự thực thi**:
+   * Huấn luyện mô hình triển khai: mở `fraud_model_training.ipynb` và chạy tuần tự toàn bộ các cell từ trên xuống dưới (**Run All**) với hạt giống cố định `RANDOM_STATE = 42`.
+   * Chạy bộ thí nghiệm phản biện & xuất JSON: từ thư mục `fraud-detection-ml`, chạy `python scripts/step2_experiments.py` (sinh `reports/step2_defense_metrics.json`).
+   * Chạy kiểm thử dịch vụ suy luận: từ thư mục `fraud-detection-ml`, chạy `python -m pytest -q tests`.
 4. **Tệp đầu ra được sinh tự động**:
-   * `models/random_forest.pkl`: Gói mô hình kèm toàn bộ metadata (`features`, `threshold`, `hyperparameters`, `comparison_val`, `metrics_test`).
-   * `reports/model_comparison.csv` & `reports/figures/*.png`: Bảng đối chiếu 8 cấu hình mô hình và biểu đồ phục vụ báo cáo.
-   * `data/simulator_source.csv`: Tập `26,645` giao dịch phân nhóm kịch bản cho module Transaction Simulator.
+   * `models/random_forest.pkl`: Gói mô hình triển khai kèm metadata (`features`, `threshold`, `hyperparameters`, `comparison_val`, `metrics_test`).
+   * `reports/model_comparison.csv`, `reports/step2_defense_metrics.json` & `reports/figures/*.png`: Bảng đối chiếu mô hình, kết quả kiểm thử chịu nhiễu/quét ngưỡng và biểu đồ phục vụ báo cáo.
+   * `data/simulator_source.csv`: Tập `26,645` giao dịch phân nhóm kịch bản cho module Transaction Simulator[cite: 13, 14].
