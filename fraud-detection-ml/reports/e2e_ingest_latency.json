@@ -1,0 +1,23 @@
+{
+  "endpoint": "POST /api/ingest/transactions",
+  "requests": 1000,
+  "warmup_requests": 30,
+  "status_counts": {
+    "201": 1000
+  },
+  "latency_ms": {
+    "p50": 52.96,
+    "p95": 66.85,
+    "p99": 86.65,
+    "mean": 55.44,
+    "min": 46.88,
+    "max": 345.61
+  },
+  "throughput_rps": 18.03,
+  "environment": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
+    "cpu_count": 12,
+    "python_version": "3.11.9"
+  }
+}

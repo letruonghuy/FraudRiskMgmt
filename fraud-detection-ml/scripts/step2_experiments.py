@@ -146,7 +146,7 @@ def find_cost_optimal_threshold(
 
 
 def main():
-    print("[1/6] Đang đọc dữ liệu PaySim và chia tập 60/20/20...")
+    print("[1/7] Đang đọc dữ liệu PaySim và chia tập 60/20/20...")
     raw = pd.read_csv(DATA_PATH)
     df = raw[raw["type"].isin(["TRANSFER", "CASH_OUT"])].reset_index(drop=True)
     X_all = build_features(df)
@@ -163,7 +163,7 @@ def main():
     # ------------------------------------------------------------------
     # Thí nghiệm 1: Luật 1 dòng vs. RF Baseline (8 đặc trưng) vs. RF Mở rộng (12 đặc trưng)
     # ------------------------------------------------------------------
-    print("[2/6] Thí nghiệm 1: So sánh Luật 1 dòng vs. RF (8 features) vs. RF (12 features)...")
+    print("[2/7] Thí nghiệm 1: So sánh Luật 1 dòng vs. RF (8 features) vs. RF (12 features)...")
     rule_1line_pred = (
         (X_test["oldbalanceOrg"] > 0)
         & (X_test["newbalanceOrig"] == 0)
@@ -195,7 +195,7 @@ def main():
     # ------------------------------------------------------------------
     # Thí nghiệm 2: Tối ưu ngưỡng theo chi phí nghiệp vụ (Cost-Sensitive Thresholding)
     # ------------------------------------------------------------------
-    print("[3/6] Thí nghiệm 2: Tối ưu ngưỡng theo chi phí trên tập Validation...")
+    print("[3/7] Thí nghiệm 2: Tối ưu ngưỡng theo chi phí trên tập Validation...")
     opt_thr, cost_summary = find_cost_optimal_threshold(
         y_val, prob_12_val, X_val["amount"].to_numpy()
     )
@@ -204,7 +204,7 @@ def main():
     # ------------------------------------------------------------------
     # Thí nghiệm 3: Huấn luyện chịu nhiễu (Noise-Augmented Training) & Stress Test
     # ------------------------------------------------------------------
-    print("[4/6] Thí nghiệm 3: Huấn luyện mô hình chịu nhiễu (sigma=1.5%) và kiểm thử nhiễu 0%, 1%, 5%...")
+    print("[4/7] Thí nghiệm 3: Huấn luyện mô hình chịu nhiễu (sigma=1.5%) và kiểm thử nhiễu 0%, 1%, 5%...")
     X_train_aug = pd.concat(
         [X_train[EXTENDED_FEATURES], inject_balance_noise(X_train[EXTENDED_FEATURES], sigma=0.015, seed=99)],
         ignore_index=True,
@@ -230,9 +230,50 @@ def main():
         })
 
     # ------------------------------------------------------------------
+    # Thí nghiệm 3b & 3c: Đo mô hình production (random_forest.pkl) & quét ngưỡng mô hình chịu nhiễu
+    # ------------------------------------------------------------------
+    print("[5/7] Thí nghiệm 3b & 3c: Đo production model trên giao thức 4 cột và quét ngưỡng Validation...")
+    pkg = joblib.load(MODEL_PATH)
+    prod, feats, thr = pkg["model"], pkg["features"], float(pkg["threshold"])
+    prod_noise = []
+    for sigma in [0.0, 0.01, 0.05]:
+        Xn = inject_balance_noise(X_test[EXTENDED_FEATURES], sigma=sigma, seed=123)
+        p = prod.predict_proba(Xn[feats])[:, 1]
+        prod_noise.append({
+            "noise_sigma": f"{int(sigma * 100)}%",
+            **eval_binary(y_test, p, thr),
+        })
+
+    X_val_mix = pd.concat(
+        [X_val[EXTENDED_FEATURES], inject_balance_noise(X_val[EXTENDED_FEATURES], sigma=0.01, seed=77)],
+        ignore_index=True,
+    )
+    y_val_mix = np.concatenate([y_val, y_val])
+    p_val_mix = rf_robust.predict_proba(X_val_mix)[:, 1]
+
+    sweep_rows = []
+    best_robust_thr = 0.32
+    best_val_f1 = -1.0
+    for candidate_thr in np.round(np.arange(0.20, 0.65, 0.05), 2):
+        metrics_row = eval_binary(y_val_mix, p_val_mix, float(candidate_thr))
+        sweep_rows.append(metrics_row)
+        if metrics_row["f1"] > best_val_f1:
+            best_val_f1 = metrics_row["f1"]
+            best_robust_thr = float(candidate_thr)
+
+    robust_tuned_test = []
+    for sigma in [0.0, 0.01, 0.05]:
+        Xn = inject_balance_noise(X_test[EXTENDED_FEATURES], sigma=sigma, seed=123)
+        p = rf_robust.predict_proba(Xn)[:, 1]
+        robust_tuned_test.append({
+            "noise_sigma": f"{int(sigma * 100)}%",
+            **eval_binary(y_test, p, best_robust_thr),
+        })
+
+    # ------------------------------------------------------------------
     # Thí nghiệm 4: So sánh Hybrid (ML + 2 luật ODD_HOUR_LARGE & AMT_SPIKE)
     # ------------------------------------------------------------------
-    print("[5/6] Thí nghiệm 4: Đánh giá kiến trúc lai Hybrid (ML + 2 luật hành vi)...")
+    print("[6/7] Thí nghiệm 4: Đánh giá kiến trúc lai Hybrid (ML + 2 luật hành vi)...")
     large_amt_threshold = 1_500_000.0
     p99_amount = float(np.percentile(X_train["amount"], 99))
 
@@ -278,8 +319,7 @@ def main():
     # ------------------------------------------------------------------
     # Thí nghiệm 5: Đo độ trễ Real-time Inference (p50, p95, p99)
     # ------------------------------------------------------------------
-    print("[6/6] Thí nghiệm 5: Đo độ trễ suy luận real-time trên 500 giao dịch đơn lẻ...")
-    pkg = joblib.load(MODEL_PATH)
+    print("[7/7] Thí nghiệm 5: Đo độ trễ suy luận real-time trên 500 giao dịch đơn lẻ...")
     prod_model = pkg["model"]
     prod_features = pkg["features"]
     sample_rows = [X_test[prod_features].iloc[[i]] for i in range(500)]
@@ -322,6 +362,12 @@ def main():
             "test_metrics_at_optimal_thr": rf12_cost_test,
         },
         "exp3_noise_stress": noise_stress,
+        "exp3b_production_model_noise": prod_noise,
+        "exp3c_robust_threshold_sweep": {
+            "validation_mixed_sweep": sweep_rows,
+            "selected_threshold": best_robust_thr,
+            "test_at_selected_threshold": robust_tuned_test,
+        },
         "exp4_hybrid_ml_rules": hybrid_comparison,
         "exp5_realtime_latency": latency_metrics,
         "robust_model_feature_importances": importances,
