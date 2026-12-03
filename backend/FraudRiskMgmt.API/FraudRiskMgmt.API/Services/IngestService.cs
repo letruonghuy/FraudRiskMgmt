@@ -31,10 +31,20 @@ namespace FraudRiskMgmt.API.Services
         private readonly MLService _ml;
         private readonly RiskPolicy _policy;
         private readonly ILogger<IngestService> _logger;
+        private readonly AuditLogService? _audit;
 
-        public IngestService(AppDbContext db, MLService ml, RiskPolicy policy, ILogger<IngestService> logger)
+        public IngestService(
+            AppDbContext db,
+            MLService ml,
+            RiskPolicy policy,
+            ILogger<IngestService> logger,
+            AuditLogService? audit = null)
         {
-            _db = db; _ml = ml; _policy = policy; _logger = logger;
+            _db = db;
+            _ml = ml;
+            _policy = policy;
+            _logger = logger;
+            _audit = audit;
         }
 
         public async Task<IngestResult> IngestAsync(IngestTransactionRequest req)
@@ -63,6 +73,17 @@ namespace FraudRiskMgmt.API.Services
                 _logger.LogWarning(
                     "Từ chối giao dịch {Ref} từ tài khoản bị khóa {Account} (Customer #{CustomerId})",
                     req.ExternalRef, origAcc, existingCustomer.CustomerId);
+
+                if (_audit != null)
+                {
+                    await _audit.LogAsync(
+                        userId: null,
+                        action: "TransactionBlocked",
+                        entityType: "Customer",
+                        entityId: existingCustomer.CustomerId,
+                        reason: blockReason,
+                        details: $"Từ chối giao dịch {req.Type} từ tài khoản bị khóa {origAcc} -> {destAcc}, Số tiền: {req.Amount:N0} VNĐ, ExternalRef: {req.ExternalRef}");
+                }
 
                 return new IngestResult(
                     TransactionId: 0,

@@ -152,7 +152,6 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-// builder.Services.AddHttpClient<MLService>();
 builder.Services.AddHttpClient<MLService>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(5);
