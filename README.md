@@ -92,8 +92,8 @@ cd ..
 
 * **Mô hình triển khai (`random_forest.pkl` trên tập Test 554.082 giao dịch, ngưỡng `0.32`):** `Precision = 0.9988`, `Recall = 0.9963`, `F1-Score = 0.9976`, `PR-AUC = 0.9970` (chi tiết đầy đủ tại `fraud-detection-ml/ML_MODEL_CARD.md`).
 * **Hiệu năng độ trễ:**
-  * Độ trễ suy luận thuần của mô hình ML (trong tiến trình Python, `500` mẫu đơn lẻ): **`p50 = 28.66 ms`**, `p95 = 32.60 ms`, `p99 = 39.79 ms`.
-   * Độ trễ HTTP đầu cuối `POST /api/ingest/transactions` (Docker multi-service + FastAPI ML + SQL Server, `1.000` yêu cầu tuần tự, gồm `200` giao dịch rủi ro tạo cảnh báo): **`p50 = 55.63 ms`**, **`p95 = 66.85 ms`**, **`p99 = 117.49 ms`**, thông lượng `18.03 req/s` (kết quả lưu tại `fraud-detection-ml/reports/e2e_ingest_latency.json`).
+  * Độ trễ suy luận thuần của mô hình ML (trong tiến trình Python, `500` mẫu đơn lẻ): **`p50 = 27.61 ms`**, `p95 = 29.58 ms`, `p99 = 32.10 ms`.
+  * Độ trễ HTTP đầu cuối `POST /api/ingest/transactions` (Docker multi-service + FastAPI ML + SQL Server, `1.000` yêu cầu tuần tự, gồm `200` giao dịch rủi ro tạo cảnh báo): **`p50 = 52.01 ms`**, **`p95 = 67.56 ms`**, **`p99 = 79.76 ms`**, trung bình `54.25 ms`, thông lượng `18.42 req/s` (kết quả lưu tại `fraud-detection-ml/reports/e2e_ingest_latency.json`).
 
 ---
 

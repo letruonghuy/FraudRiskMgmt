@@ -118,36 +118,36 @@ Bộ dữ liệu PaySim được sinh từ mô hình mô phỏng giao dịch di 
 
 | Mức nhiễu số dư ($\sigma$) | Precision | Recall | F1-Score | ROC-AUC | PR-AUC |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| $\sigma = 0\%$ (Dữ liệu sạch) | `0.9982` | `0.9957` | **`0.9970`** | `0.9991` | `0.9981` |
-| $\sigma = 1\%$ (4 cột số dư) | `0.8509` | `0.5073` | **`0.6356`** | `0.9625` | `0.7053` |
-| $\sigma = 5\%$ (4 cột số dư) | `0.5199` | `0.5085` | **`0.5142`** | `0.9440` | `0.3810` |
+| $\sigma = 0\%$ (Dữ liệu sạch) | `0.9988` | `0.9945` | **`0.9966`** | `0.9985` | `0.9969` |
+| $\sigma = 1\%$ (4 cột số dư) | `0.8282` | `0.4900` | **`0.6157`** | `0.9622` | `0.6903` |
+| $\sigma = 5\%$ (4 cột số dư) | `0.5016` | `0.4912` | **`0.4963`** | `0.9483` | `0.3817` |
 
-*Nhận xét*: Do đặc trưng kế toán `errorBalanceOrig` chiếm `45.18%` trọng số, khi cả 4 cột số dư cùng chịu nhiễu $\sigma = 1\%$, `Recall` của mô hình chuẩn giảm từ `0.9957` xuống `0.5073` (`F1 = 0.6356`).
+*Nhận xét*: Do đặc trưng kế toán `errorBalanceOrig` chiếm `45.18%` trọng số, khi cả 4 cột số dư cùng chịu nhiễu $\sigma = 1\%$, `Recall` của mô hình chuẩn giảm từ `0.9945` xuống `0.4900` (`F1 = 0.6157`).
 
 ### 5.2. Nhóm 2: Mô hình thí nghiệm huấn luyện tăng cường nhiễu (`rf_robust`, 12 đặc trưng, $\sigma_{\text{train}} = 1.5\%$) & Quét ngưỡng
 
-Để kiểm chứng giải pháp khắc phục độ nhạy nhiễu mà không làm xáo trộn artifact triển khai hiện tại, nhóm thực hiện thí nghiệm mở rộng huấn luyện `rf_robust` (`12` đặc trưng gồm `8` đặc trưng gốc + `origDrainRatio`, `isFullDrain`, `destZeroBoth`, `isOddHour`; `max_depth=18`, `n_estimators=150`) trên tập Train trộn dữ liệu sạch và dữ liệu tiêm nhiễu $\sigma = 1.5\%$, sau đó quét ngưỡng `0.20 → 0.60` trên tập Validation trộn (`50%` sạch + `50%` nhiễu $\sigma = 1\%$):
+Để kiểm chứng giải pháp khắc phục độ nhạy nhiễu mà không làm xáo trộn artifact triển khai hiện tại, nhóm thực hiện thí nghiệm mở rộng huấn luyện `rf_robust` (`12` đặc trưng gồm `8` đặc trưng gốc + `origDrainRatio`, `isFullDrain`, `destZeroBoth`, `isOddHour`; `max_depth=18`, `n_estimators=150`) trên tập Train trộn dữ liệu sạch và dữ liệu tiêm nhiễu $\sigma = 1.5\%$, sau đó quét ngưỡng `0.20 → 0.90` trên tập Validation trộn (`50%` sạch + `50%` nhiễu $\sigma = 1\%$):
 
 1. **Kết quả quét ngưỡng trên tập Validation trộn (`exp3c_robust_threshold_sweep`)**:
-   * Tại ngưỡng mặc định `0.32`: `Precision` chỉ đạt `0.6279–0.6531` (báo nhầm nhiều trên dữ liệu sạch).
-   * Khi tăng ngưỡng từ `0.20` lên `0.60`, `F1-Score` trên Validation tăng đều từ `0.7326` lên **`0.8860`** (`Precision = 0.8058`, `Recall = 0.9839`).
+   * Tại ngưỡng mặc định `0.30–0.35`: `Precision` chỉ đạt `0.6314–0.6500` (báo nhầm nhiều trên dữ liệu sạch).
+   * Khi tăng ngưỡng từ `0.20` lên `0.90`, `F1-Score` trên Validation tăng đều từ `0.7411` lên **`0.9374`** (`Precision = 0.9670`, `Recall = 0.9096`).
 2. **Đối chiếu hiệu năng trên tập Test (Giao thức nhiễu 4 cột số dư)**:
 
 | Cấu hình mô hình | Ngưỡng | F1 ($\sigma = 0\%$) | F1 ($\sigma = 1\%$) | F1 ($\sigma = 5\%$) | PR-AUC ($\sigma = 1\%$) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `rf_12` (Huấn luyện chỉ dữ liệu sạch, `max_depth=18`) | `0.32` | `0.9976` | `0.2418` | `0.2343` | — |
-| `random_forest.pkl` (Triển khai hiện tại, `max_samples=0.5`) | `0.32` | **`0.9970`** | `0.6356` | `0.5142` | `0.7053` |
-| `rf_robust` (Tăng cường nhiễu $\sigma=1.5\%$, ngưỡng mặc định) | `0.32` | `0.8218` | `0.7532` | `0.6302` | `0.9624` |
-| **`rf_robust` (Tăng cường nhiễu $\sigma=1.5\%$, sau chỉnh ngưỡng)** | **`0.60`** | **`0.9841`** | **`0.8181`** | **`0.6256`** | **`0.9624`** |
+| `rf_12` (Huấn luyện chỉ dữ liệu sạch, `max_depth=18`) | `0.32` | `0.9979` | `0.2256` | `0.2073` | — |
+| `random_forest.pkl` (Triển khai hiện tại, `max_samples=0.5`) | `0.32` | **`0.9966`** | `0.6157` | `0.4963` | `0.6903` |
+| `rf_robust` (Tăng cường nhiễu $\sigma=1.5\%$, ngưỡng mặc định) | `0.32` | `0.8049` | `0.7589` | `0.6280` | `0.9604` |
+| **`rf_robust` (Tăng cường nhiễu $\sigma=1.5\%$, sau chỉnh ngưỡng)** | **`0.90`** | **`0.9951`** | **`0.8686`** | **`0.6051`** | **`0.9604`** |
 
-*Kết luận kỹ thuật*: Việc kết hợp huấn luyện tăng cường nhiễu với hiệu chỉnh ngưỡng lên `0.60` giúp nâng `F1` trong môi trường nhiễu $\sigma = 1\%$ lên **`0.8181`** (`PR-AUC = 0.9624`, vượt trội so với `0.6356` của mô hình triển khai) trong khi vẫn duy trì `F1 = 0.9841` (`Precision = 0.9710`, `Recall = 0.9976`) trên dữ liệu sạch. Trong phiên bản đồ án `v1.0`, hệ thống giữ nguyên `random_forest.pkl` (`0.32`) để đồng bộ kịch bản mô phỏng PaySim và ghi nhận `rf_robust (threshold=0.60)` làm cấu hình khuyến nghị khi tích hợp Core Banking thực tế.
+*Kết luận kỹ thuật*: Việc kết hợp huấn luyện tăng cường nhiễu với hiệu chỉnh ngưỡng lên `0.90` giúp nâng `F1` trong môi trường nhiễu $\sigma = 1\%$ lên **`0.8686`** (`PR-AUC = 0.9604`, vượt trội so với `0.6157` của mô hình triển khai) trong khi vẫn duy trì `F1 = 0.9951` (`Precision = 1.0000`, `Recall = 0.9903`) trên dữ liệu sạch. Trong phiên bản đồ án `v1.0`, hệ thống giữ nguyên `random_forest.pkl` (`0.32`) để đồng bộ kịch bản mô phỏng PaySim và ghi nhận `rf_robust (threshold=0.90)` làm cấu hình khuyến nghị khi tích hợp Core Banking thực tế.
 
 ### 5.3. Nhóm 3: Các kết quả thực nghiệm âm (Negative Results) & Giới hạn mô hình
 
-1. **Luật cứng 1 dòng rất mạnh trên PaySim sạch nhưng sụp đổ khi có nhiễu**: Quy tắc `(oldbalanceOrg > 0) & (newbalanceOrig == 0) & (abs(errorBalanceOrig) < 1e-5)` đạt `F1 = 0.9861` trên dữ liệu sạch nhưng giảm về **`0.0000`** ngay ở mức nhiễu $\sigma = 1\%$ do điều kiện so sánh bằng tuyệt đối bị phá vỡ.
-2. **Bổ sung 4 đặc trưng hành vi (`origDrainRatio`, `isFullDrain`, `destZeroBoth`, `isOddHour`)**: Không làm thay đổi chỉ số trên tập Test sạch (`F1 = 0.9976`, `PR-AUC = 0.9986` như `8` đặc trưng gốc), nhưng đóng góp `32.84%` tổng trọng số (`origDrainRatio = 20.82%`, `isFullDrain = 7.16%`, `destZeroBoth = 4.41%`, `isOddHour = 0.45%`) trong mô hình chịu nhiễu `rf_robust`.
-3. **Tối ưu ngưỡng theo chi phí nghiệp vụ (`exp2_cost_threshold`)**: Với giả định thiệt hại bỏ sót bằng `amount` và chi phí thẩm định mỗi cảnh báo là `50,000 VNĐ`, điểm tối ưu trên Validation giữ nguyên tại ngưỡng `0.50` (`cost_reduction_pct = 0.0%`).
-4. **Kết hợp OR trực tiếp giữa ML và 2 luật tĩnh (`ODD_HOUR_LARGE`, `AMT_SPIKE`)**: Làm giảm mạnh độ chính xác (`F1` giảm từ `0.8218` xuống `0.3526` trên dữ liệu sạch; từ `0.7532` xuống `0.3383` ở nhiễu `1%`) do phát sinh quá nhiều cảnh báo giả (`Precision ≈ 0.21`), khẳng định vai trò sàng lọc chính của mô hình học máy thay vì cộng gộp luật tĩnh thiếu điều kiện.
+1. **Luật cứng 1 dòng rất mạnh trên PaySim sạch nhưng sụp đổ khi có nhiễu**: Quy tắc `(oldbalanceOrg > 0) & (newbalanceOrig == 0) & (abs(errorBalanceOrig) < 1e-5)` đạt `F1 = 0.9880` trên dữ liệu sạch nhưng giảm về **`0.0000`** ngay ở mức nhiễu $\sigma = 1\%$ do điều kiện so sánh bằng tuyệt đối bị phá vỡ.
+2. **Bổ sung 4 đặc trưng hành vi (`origDrainRatio`, `isFullDrain`, `destZeroBoth`, `isOddHour`)**: Không làm thay đổi `F1` trên tập Test sạch (`0.9979` như `8` đặc trưng gốc), nhưng đóng góp `33.90%` tổng trọng số (`origDrainRatio = 21.29%`, `isFullDrain = 6.77%`, `destZeroBoth = 5.41%`, `isOddHour = 0.43%`) trong mô hình chịu nhiễu `rf_robust`.
+3. **Tối ưu ngưỡng theo chi phí nghiệp vụ (`exp2_cost_threshold`)**: Với giả định thiệt hại bỏ sót bằng `amount` và chi phí thẩm định mỗi cảnh báo là `50,000 VNĐ`, ngưỡng tối ưu trên Validation đạt `0.42` (giảm `11.65%` chi phí kỳ vọng so với ngưỡng `0.50`, đạt `F1 = 0.9985` trên tập Test sạch).
+4. **Kết hợp OR trực tiếp giữa ML và 2 luật tĩnh (`ODD_HOUR_LARGE`, `AMT_SPIKE`)**: Làm giảm mạnh độ chính xác (`F1` giảm từ `0.8049` xuống `0.3475` trên dữ liệu sạch; từ `0.7589` xuống `0.3382` ở nhiễu `1%`) do phát sinh quá nhiều cảnh báo giả (`Precision ≈ 0.20–0.21`), khẳng định vai trò sàng lọc chính của mô hình học máy thay vì cộng gộp luật tĩnh thiếu điều kiện.
 
 ---
 
@@ -155,9 +155,9 @@ Bộ dữ liệu PaySim được sinh từ mô hình mô phỏng giao dịch di 
 
 ### 6.1. Độ trễ suy luận của mô hình & Độ trễ đầu cuối hệ thống
 * **Độ trễ suy luận thuần trong tiến trình Python (`exp5_realtime_latency`, `500` lượt đơn lẻ, sau `20` lượt warm-up)**:
-  * `p50`: **`28.66 ms`** | `p95`: **`32.60 ms`** | `p99`: **`39.79 ms`**
+  * `p50`: **`27.61 ms`** | `p95`: **`29.58 ms`** | `p99`: **`32.10 ms`**
 * **Độ trễ HTTP đầu cuối `POST /api/ingest/transactions` (`e2e_ingest_latency.json`, `1.000` yêu cầu tuần tự qua Docker Compose, gồm xác thực API Key, gọi `ml-service`, ghi SQL Server và `200` cảnh báo được tạo)**:
-   * `p50`: **`55.63 ms`** | `p95`: **`66.85 ms`** | `p99`: **`117.49 ms`** | Thông lượng tuần tự: **`18.03 req/s`** (đạt mục tiêu `< 500 ms`).
+  * `p50`: **`52.01 ms`** | `p95`: **`67.56 ms`** | `p99`: **`79.76 ms`** | Trung bình: **`54.25 ms`** | Thông lượng tuần tự: **`18.42 req/s`** (đạt mục tiêu `< 500 ms`).
 
 ### 6.2. Ma trận phân tầng rủi ro tại Backend (`FraudRiskMgmt.API`)
 Xác suất `risk_score` do mô hình trả về được kết hợp với giá trị giao dịch `amount` (mốc `LargeAmount = 1,500,000`, tương ứng phân vị 75% số tiền gian lận) để phân thành 5 mức độ:

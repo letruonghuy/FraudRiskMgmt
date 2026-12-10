@@ -11,14 +11,14 @@
     "201": 1000
   },
   "latency_ms": {
-    "p50": 55.63,
-    "p95": 66.85,
-    "p99": 117.49,
-    "mean": 55.44,
-    "min": 49.91,
-    "max": 249.25
+    "p50": 52.01,
+    "p95": 67.56,
+    "p99": 79.76,
+    "mean": 54.25,
+    "min": 47.58,
+    "max": 209.54
   },
-  "throughput_rps": 18.03,
+  "throughput_rps": 18.42,
   "environment": {
     "os": "Windows-10-10.0.26300-SP0",
     "processor": "Intel64 Family 6 Model 165 Stepping 2, GenuineIntel",
