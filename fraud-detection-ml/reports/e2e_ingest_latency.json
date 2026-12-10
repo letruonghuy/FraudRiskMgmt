@@ -1,17 +1,22 @@
 {
   "endpoint": "POST /api/ingest/transactions",
   "requests": 1000,
+  "workload_mix": {
+    "normal_requests": 800,
+    "high_risk_drain_requests": 200,
+    "alerts_created_confirmed": 200
+  },
   "warmup_requests": 30,
   "status_counts": {
     "201": 1000
   },
   "latency_ms": {
-    "p50": 52.96,
+    "p50": 55.63,
     "p95": 66.85,
-    "p99": 86.65,
+    "p99": 117.49,
     "mean": 55.44,
-    "min": 46.88,
-    "max": 345.61
+    "min": 49.91,
+    "max": 249.25
   },
   "throughput_rps": 18.03,
   "environment": {

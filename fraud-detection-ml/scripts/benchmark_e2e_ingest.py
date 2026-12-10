@@ -28,7 +28,34 @@ def load_api_key() -> str:
     raise RuntimeError("Không tìm thấy INGEST_API_KEY trong biến môi trường hoặc tệp .env")
 
 
-def build_payload(run_id: str, idx: int) -> dict:
+def build_payload(run_id: str, idx: int) -> tuple[dict, bool]:
+    """
+    80% giao dịch thông thường + 20% giao dịch rút cạn tài khoản (idx % 5 == 0)
+    để đo đầy đủ cả luồng ghi Transaction lẫn luồng phát sinh Alert trong SQL Server.
+    """
+    is_fraud_scenario = (idx % 5 == 0)
+
+    if is_fraud_scenario:
+        amount = 2_500_000.0 + (idx % 4) * 500_000.0
+        return {
+            "externalRef": f"BENCH-{run_id}-{idx:05d}",
+            "hour": 2,
+            "type": "TRANSFER",
+            "amount": amount,
+            "source": {
+                "accountNumber": f"C_BENCH_SRC_{run_id}_{idx:05d}",
+                "holderName": f"Benchmark Fraud Suspect {idx}",
+                "balanceBefore": amount,
+                "balanceAfter": 0.0,
+            },
+            "destination": {
+                "accountNumber": f"C_BENCH_DST_{run_id}_{idx:05d}",
+                "holderName": f"Benchmark Mule Dest {idx}",
+                "balanceBefore": 0.0,
+                "balanceAfter": 0.0,
+            },
+        }, True
+
     tx_type = "TRANSFER" if idx % 2 == 0 else "CASH_OUT"
     amount = 500_000.0 + (idx % 10) * 150_000.0
     bal_before = amount + 2_000_000.0
@@ -49,7 +76,7 @@ def build_payload(run_id: str, idx: int) -> dict:
             "balanceBefore": 100_000.0,
             "balanceAfter": 100_000.0 + amount,
         },
-    }
+    }, False
 
 
 def main():
@@ -62,28 +89,52 @@ def main():
 
     with httpx.Client(timeout=10.0) as client:
         for i in range(WARMUP_REQUESTS):
-            resp = client.post(API_URL, headers=headers, json=build_payload(run_id, i))
+            payload, _ = build_payload(run_id, i)
+            resp = client.post(API_URL, headers=headers, json=payload)
             if resp.status_code not in (200, 201):
                 raise RuntimeError(f"Warm-up thất bại tại lượt {i}: HTTP {resp.status_code} - {resp.text}")
 
-        print(f"Đang đo độ trễ đầu cuối trên {BENCHMARK_REQUESTS} giao dịch (TRANSFER / CASH_OUT)...")
+        print(f"Đang đo độ trễ đầu cuối trên {BENCHMARK_REQUESTS} giao dịch (80% thường + 20% rút cạn kích hoạt Alert)...")
         latencies_ms = []
         status_counts: dict[int, int] = {}
+        fraud_sent = 0
+        alerts_created = 0
 
         t_start_total = time.perf_counter()
         for i in range(WARMUP_REQUESTS, WARMUP_REQUESTS + BENCHMARK_REQUESTS):
-            payload = build_payload(run_id, i)
+            payload, is_fraud_case = build_payload(run_id, i)
+            if is_fraud_case:
+                fraud_sent += 1
+
             t0 = time.perf_counter()
             resp = client.post(API_URL, headers=headers, json=payload)
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             latencies_ms.append(elapsed_ms)
             status_counts[resp.status_code] = status_counts.get(resp.status_code, 0) + 1
+
+            if resp.status_code in (200, 201):
+                try:
+                    body = resp.json()
+                    if isinstance(body, dict) and (
+                        body.get("alertCreated") is True
+                        or body.get("alertId") is not None
+                        or body.get("alert") is not None
+                    ):
+                        alerts_created += 1
+                except Exception:
+                    pass
+
         total_sec = time.perf_counter() - t_start_total
 
     arr = np.array(latencies_ms, dtype=np.float64)
     result = {
         "endpoint": "POST /api/ingest/transactions",
         "requests": BENCHMARK_REQUESTS,
+        "workload_mix": {
+            "normal_requests": BENCHMARK_REQUESTS - fraud_sent,
+            "high_risk_drain_requests": fraud_sent,
+            "alerts_created_confirmed": alerts_created,
+        },
         "warmup_requests": WARMUP_REQUESTS,
         "status_counts": {str(k): v for k, v in sorted(status_counts.items())},
         "latency_ms": {
