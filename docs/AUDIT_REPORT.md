@@ -4,11 +4,13 @@
 **Phạm vi:** Backend (ASP.NET Core 8), Frontend (React 19 + Vite), ML Pipeline & Service (Python + FastAPI + scikit-learn), Bank Simulator, SQL Server & Docker Compose.  
 **Mục tiêu:** Đưa hệ thống lên bản **FINAL** trong 1 tuần, chạy demo trọn vẹn qua `docker compose up` và sẵn sàng bảo vệ trước hội đồng.
 
+> **Cập nhật số liệu v1.0-final (2026-12-09):** Bộ kiểm thử tự động đạt **42/42**, gồm **33 xUnit Backend**, **5 Vitest Frontend** và **4 pytest ML Service**. Benchmark E2E `POST /api/ingest/transactions` (1.000 yêu cầu, 200 cảnh báo) ghi nhận `p50 = 55,63 ms`, `p95 = 66,85 ms`, `p99 = 117,49 ms`, thông lượng `18,03 req/s`. Các số liệu 28 xUnit/5 Vitest và các nhận định thiếu test bên dưới là ảnh chụp lịch sử tại ngày rà soát 2026-12-01, không phải kết quả v1.0-final.
+
 ---
 
 ## 1. Tóm tắt điều hành (Executive Summary)
 
-Hệ thống đã hoàn thiện tốt luồng cốt lõi **Ingest → ML Scoring → Alert → Case (Merge 3 pattern) → Maker-Checker → AuditLog (bất biến bằng SQL Trigger)**, pass 28/28 xUnit tests và 5/5 Vitest tests. Tuy nhiên, hệ thống đang có **1 lỗ hổng bảo mật chí mạng tại `AuthController.Login` (không kiểm tra mật khẩu khi đăng nhập)** và **khoảng cách lớn giữa đặc tả nghiệp vụ với code thực tế**: thiếu hoàn toàn Rule Engine 6 rule (chỉ chạy ML cho `TRANSFER`/`CASH_OUT`), thiếu Notification & Job cảnh báo 2h, thiếu Auto-lock, thiếu khóa tài khoản khách hàng khi duyệt `BlockAccount`, và ML service không trả Top 3 yếu tố giải thích theo từng giao dịch. Với quỹ thời gian **1 tuần**, cần ưu tiên vá ngay các lỗi **CRITICAL/HIGH** (xác thực đăng nhập, kiểm tra `docker compose up`, seed tài khoản `Manager`, sửa projection `AuthorName`, xử lý fallback/resilience ML) và thống nhất lại phạm vi đặc tả/slide cho khớp với code thực tế (hoặc bổ sung Rule Engine tối thiểu nếu hội đồng yêu cầu).
+Tại ngày rà soát **2026-12-01**, hệ thống đã hoàn thiện tốt luồng cốt lõi **Ingest → ML Scoring → Alert → Case (Merge 3 pattern) → Maker-Checker → AuditLog (bất biến bằng SQL Trigger)** và pass 28/28 xUnit tests cùng 5/5 Vitest tests. Các rủi ro bảo mật, khoảng cách nghiệp vụ và khuyến nghị dưới đây phản ánh trạng thái tại thời điểm đó; số liệu kiểm thử v1.0-final được cập nhật riêng ở ghi chú trên.
 
 ### Điểm sẵn sàng FINAL (thang 10)
 | Mảng | Điểm | Nhận xét ngắn |
@@ -19,7 +21,7 @@ Hệ thống đã hoàn thiện tốt luồng cốt lõi **Ingest → ML Scoring
 | **Cơ sở dữ liệu (D)** | **6.5 / 10** | Có `RowVersion`, `ExternalRef` unique index, `AuditLogs` trigger/index; nhưng tiền tệ dùng `double` (`float`), thiếu index truy vấn nóng, thiếu unique index `Alerts(TransactionId)`. |
 | **ML Pipeline & Service (E)** | **7.5 / 10** | Notebook kiểm chứng rất bài bản (ablation, temporal split, `GroupShuffleSplit`, permutation, stress test); nhưng FastAPI thiếu Top 3 giải thích theo giao dịch, thiếu `requirements.txt` & validation. |
 | **Frontend (F)** | **7.5 / 10** | ESLint/Vitest/Build sạch, UI nhất quán; nhưng polling 3s thiếu `AbortController`, `mlExplain.js` hardcode ngưỡng `0.32`, thiếu `AT RISK` SLA, `banner.png` 1.72 MB. |
-| **Kiểm thử (G)** | **6.0 / 10** | 28 xUnit + 5 Vitest pass, nhưng thiếu test cho `AuthController.Login` (nên lọt bug không check password), thiếu test FastAPI (`pytest`) và thiếu test cho `AlertController`. |
+| **Kiểm thử (G)** | **6.0 / 10 (01/12)** | Tại thời điểm rà soát: 28 xUnit + 5 Vitest; thiếu test cho `AuthController.Login`, FastAPI và `AlertController`. V1.0-final cập nhật đạt 42/42 (33 xUnit + 5 Vitest + 4 pytest). |
 | **Vận hành & Demo (H)** | **6.0 / 10** | Có `docker-compose.yml` và `.env.example`, nhưng thiếu `Manager` seed cho demo Maker-Checker, thiếu root `README.md`, thiếu healthcheck `backend-api`, chưa kiểm chứng `docker compose up` sạch. |
 
 ### 5 Rủi ro lớn nhất
@@ -238,7 +240,7 @@ export const getBacklog = (alert, now) => {
 #### [TEST-01] Thiếu test cho `AuthController.Login`, `AlertController` và toàn bộ ML Service
 - **Mức độ:** 🟠 HIGH
 - **Vị trí:** `backend/FraudRiskMgmt.API/FraudRiskMgmt.Tests/`, `fraud-detection-ml/`
-- **Mô tả & bằng chứng:** Hiện có 28 xUnit tests (`IngestServiceTests`, `PasswordRulesTests`, `RiskPolicyTests`, `WorkflowAndIntegrationTests`) và 5 Vitest tests. Không có test nào kiểm tra `AuthController.Login` sai mật khẩu (nên `[SEC-01]` không bị phát hiện), không có test cho `AlertController.AcceptAlert`/`CloseAlert`, và không có `pytest` cho FastAPI `api/main.py`.
+- **Mô tả & bằng chứng (ảnh chụp ngày 2026-12-01):** Khi rà soát có 28 xUnit tests (`IngestServiceTests`, `PasswordRulesTests`, `RiskPolicyTests`, `WorkflowAndIntegrationTests`) và 5 Vitest tests; khi đó chưa có test cho đăng nhập sai mật khẩu, `AlertController` hoặc FastAPI. Bộ kiểm thử v1.0-final ngày 2026-12-09 đạt 42/42 gồm 33 xUnit, 5 Vitest và 4 pytest; các lỗ hổng cụ thể nêu trong finding này cần được đánh giá theo bộ test mới trước khi kết luận đã khắc phục.
 - **Tác động thực tế:** Rủi ro hồi quy cao khi sửa code trong tuần cuối.
 - **Cách khắc phục đề xuất:** Bổ sung tối thiểu:
   - `Auth_Login_WrongPassword_Returns401`

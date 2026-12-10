@@ -156,8 +156,8 @@ Bộ dữ liệu PaySim được sinh từ mô hình mô phỏng giao dịch di 
 ### 6.1. Độ trễ suy luận của mô hình & Độ trễ đầu cuối hệ thống
 * **Độ trễ suy luận thuần trong tiến trình Python (`exp5_realtime_latency`, `500` lượt đơn lẻ, sau `20` lượt warm-up)**:
   * `p50`: **`28.66 ms`** | `p95`: **`32.60 ms`** | `p99`: **`39.79 ms`**
-* **Độ trễ HTTP đầu cuối `POST /api/ingest/transactions` (`e2e_ingest_latency.json`, `1.000` giao dịch `TRANSFER` / `CASH_OUT` qua Docker Compose, gồm xác thực API Key, gọi `ml-service` và ghi SQL Server)**:
-  * `p50`: **`52.96 ms`** | `p95`: **`66.85 ms`** | `p99`: **`86.65 ms`** | Trung bình: **`55.44 ms`** | Thông lượng tuần tự: **`18.03 req/s`** (đạt mục tiêu `< 500 ms`).
+* **Độ trễ HTTP đầu cuối `POST /api/ingest/transactions` (`e2e_ingest_latency.json`, `1.000` yêu cầu tuần tự qua Docker Compose, gồm xác thực API Key, gọi `ml-service`, ghi SQL Server và `200` cảnh báo được tạo)**:
+   * `p50`: **`55.63 ms`** | `p95`: **`66.85 ms`** | `p99`: **`117.49 ms`** | Thông lượng tuần tự: **`18.03 req/s`** (đạt mục tiêu `< 500 ms`).
 
 ### 6.2. Ma trận phân tầng rủi ro tại Backend (`FraudRiskMgmt.API`)
 Xác suất `risk_score` do mô hình trả về được kết hợp với giá trị giao dịch `amount` (mốc `LargeAmount = 1,500,000`, tương ứng phân vị 75% số tiền gian lận) để phân thành 5 mức độ:
